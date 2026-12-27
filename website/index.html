@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101014">
+  <meta name="description" content="YN-12 — your multimodal AI workspace.">
+  <title>YN-12</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-row">
+        <a class="brand" href="#" aria-label="YN-12 home"><span class="brand-mark">Y</span><span>YN-12</span></a>
+        <button class="icon-button mobile-close" id="closeSidebar" aria-label="Close menu">×</button>
+      </div>
+      <button class="new-chat" id="newChat"><span>＋</span> New chat</button>
+      <div class="nav-label">WORKSPACE</div>
+      <button class="nav-item active" data-tool="chat"><span>◉</span> Chat</button>
+      <button class="nav-item" data-tool="image"><span>▧</span> Create image</button>
+      <button class="nav-item" data-tool="video"><span>▷</span> Create video</button>
+      <button class="nav-item" data-tool="files"><span>▤</span> Files & documents</button>
+      <div class="history-heading"><span>RECENTS</span><button class="quiet-button" id="clearHistory">Clear</button></div>
+      <div id="history" class="history-list"><p class="empty-history">Your conversations will appear here.</p></div>
+      <div class="sidebar-bottom">
+        <div class="user-avatar">Y</div>
+        <div class="user-meta"><strong>YN-12</strong><span>Personal workspace</span></div>
+        <button class="icon-button" aria-label="Settings" title="Settings">⚙</button>
+      </div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+    <main class="main-panel">
+      <header class="topbar">
+        <button class="icon-button menu-button" id="openSidebar" aria-label="Open menu">☰</button>
+        <div class="topbar-title">YN-12 <span class="status-dot"></span></div>
+        <div class="topbar-right"><span class="preview-pill">Website preview</span></div>
+      </header>
+      <section class="chat-area">
+        <div class="welcome" id="welcome">
+          <div class="welcome-mark">Y</div>
+          <p class="eyebrow">YOUR AI WORKSPACE</p>
+          <h1>What can I help<br><span>you with?</span></h1>
+          <p class="welcome-copy">Ask a question, explore an idea, or create something new.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="Help me understand a difficult topic."><span>✦</span><strong>Learn something</strong><small>Explain a topic clearly</small></button>
+            <button class="suggestion" data-prompt="Help me brainstorm ideas for a project."><span>⌘</span><strong>Brainstorm ideas</strong><small>Turn thoughts into a plan</small></button>
+            <button class="suggestion" data-prompt="Help me write or improve a document."><span>▤</span><strong>Write something</strong><small>Draft, edit and refine</small></button>
+          </div>
+        </div>
+        <div class="messages" id="messages" aria-live="polite"></div>
+      </section>
+      <footer class="composer-wrap">
+        <div class="composer" id="composer">
+          <textarea id="prompt" rows="1" placeholder="Message YN-12..." aria-label="Message YN-12"></textarea>
+          <div class="composer-bottom">
+            <div class="composer-tools">
+              <label class="attach-button" title="Attach a file">＋<input id="fileInput" type="file" hidden multiple></label>
+              <span class="tool-divider"></span>
+              <button class="tool-chip selected" data-mode="chat">◉ <span>Chat</span></button>
+              <button class="tool-chip" data-mode="image">▧ <span>Image</span></button>
+              <button class="tool-chip" data-mode="video">▷ <span>Video</span></button>
+            </div>
+            <button class="send-button" id="send" aria-label="Send message">↑</button>
+          </div>
+        </div>
+        <div class="composer-note">YN-12 can make mistakes. Check important information.</div>
+        <div class="connection-note" id="connectionNote">Website interface preview · AI backend connection is the next step.</div>
+      </footer>
+    </main>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>
