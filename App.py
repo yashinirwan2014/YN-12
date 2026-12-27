@@ -44,9 +44,7 @@ for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
 
-# ==========================================
-# IMAGE DECODING & ENHANCEMENT ENGINE
-# ==========================================
+# IMAGE DECODING & ENHANCEMENT
 def prepare_uploaded_image(raw_bytes: bytes) -> tuple[bytes, bytes]:
     """Returns (clean_original_png_bytes, study_scan_enhanced_png_bytes).
     Enhances rotated, blurry, low-contrast handwritten notes & textbook pages for accurate OCR!
@@ -72,9 +70,8 @@ def prepare_uploaded_image(raw_bytes: bytes) -> tuple[bytes, bytes]:
     scan.save(scan_buf, format="PNG")
     return orig_bytes, scan_buf.getvalue()
 
-# ==========================================
 # DOCUMENT & LATEX BUILDERS
-# ==========================================
+
 def clean_inline_math(text: str) -> str:
     replacements = {
         r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\delta": "δ",
@@ -201,9 +198,8 @@ def push_to_google_docs(title: str, markdown_content: str) -> str:
         return res["url"]
     return f"ERROR: {res.get('error', 'Unknown error')}"
 
-# ==========================================
-# YN-12'S CUSTOM TOOLS
-# ==========================================
+
+# CUSTOM TOOLS
 def get_current_time() -> str:
     """Returns the current date and time in IST."""
     st.session_state.tools_used.append("🕒 Time")
@@ -447,4 +443,94 @@ if col_slate is not None:
                 if st.session_state.slate_content:
                     if st.button("📘 Google Doc", use_container_width=True):
                         with st.spinner("Creating live Google Doc..."):
-                            res = push_to_google_docs(st.session_state.slate_title, st.session_state.slate_
+                            res = push_to_google_docs(st.session_state.slate_title, st.session_state.slate_)
+                        if res.startswith("http"):
+                            st.session_state.last_doc_url = res
+                        else:
+                            st.warning(res)
+            with b3:
+                if st.session_state.slate_content:
+                    docx_data = build_docx_bytes(st.session_state.slate_title, st.session_state.slate_content)
+                    safe_docx = re.sub(r'[^a-zA-Z0-9_-]', '_', st.session_state.slate_title) + ".docx"
+                    st.download_button("⬇️ .docx", data=docx_data, file_name=safe_docx, mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", use_container_width=True)
+
+            if st.session_state.last_doc_url:
+                st.success(f"✅ Live Google Doc ready! [**Open in Google Docs ↗**]({st.session_state.last_doc_url})")
+
+            st.divider()
+
+            if st.session_state.slate_edit:
+                st.session_state.slate_title = st.text_input("Title", value=st.session_state.slate_title)
+                new_text = st.text_area("Edit Markdown + LaTeX", value=st.session_state.slate_content, height=300)
+                if new_text != st.session_state.slate_content:
+                    st.session_state.slate_content = new_text
+                    st.session_state.last_pdf_bytes = build_pdf_bytes(st.session_state.slate_title, new_text)
+            else:
+                if st.session_state.slate_content:
+                    st.markdown(st.session_state.slate_content)
+                else:
+                    st.info("YN-12 Slate is empty! Ask YN-12 to create a formula sheet, essay, or notes.")
+
+# ==========================================
+# CHAT INPUT (TEXT + FILES!)
+# ==========================================
+prompt = st.chat_input(
+    "Ask YN-12 or upload notes, textbook pics, Pinterest inspo, or PDFs...",
+    accept_file="multiple",
+    file_type=["png", "jpg", "jpeg", "webp", "pdf", "txt", "md", "py"],
+)
+
+if prompt:
+    user_text = prompt.text.strip()
+    uploaded_files = prompt.files or []
+
+    if not user_text and uploaded_files:
+        user_text = "Carefully analyze the uploaded file(s). If it's a Math, Physics, or Chemistry question (handwritten or printed), transcribe it first and solve it step-by-step!"
+
+    gemini_parts = []
+    user_display_images = []
+    attached_names = []
+
+    for f in uploaded_files:
+        raw = f.getvalue()
+        attached_names.append(f.name)
+        if f.type.startswith("image/"):
+            orig_bytes, enhanced_bytes = prepare_uploaded_image(raw)
+            st.session_state.latest_image_bytes = orig_bytes
+            user_display_images.append({"bytes": orig_bytes, "caption": f"📎 {f.name}"})
+            gemini_parts.append(types.Part.from_bytes(data=enhanced_bytes, mime_type="image/png"))
+        elif f.type == "application/pdf":
+            gemini_parts.append(types.Part.from_bytes(data=raw, mime_type="application/pdf"))
+        else:
+            text_data = raw.decode("utf-8", errors="ignore")[:15000]
+            gemini_parts.append(f"\n[Uploaded file '{f.name}']:\n{text_data}\n")
+
+    gemini_parts.append(user_text)
+
+    display_msg = user_text
+    if attached_names and not user_display_images:
+        display_msg = f"📎 *Attached: {', '.join(attached_names)}*\n\n{user_text}"
+
+    st.session_state.messages.append({
+        "role": "user",
+        "content": display_msg,
+        "images": user_display_images,
+    })
+
+    st.session_state.tools_used = []
+    st.session_state.turn_images = []
+
+    with st.spinner("YN-12 is analyzing & working..."):
+        try:
+            response = st.session_state.agent.send_message(gemini_parts)
+            reply = response.text or "Done!"
+        except Exception as e:
+            reply = f"⚠️ Oops, hit a small bump: {e}"
+
+    st.session_state.messages.append({
+        "role": "assistant",
+        "content": reply,
+        "tools": list(st.session_state.tools_used),
+        "images": list(st.session_state.turn_images),
+    })
+    st.rerun()
