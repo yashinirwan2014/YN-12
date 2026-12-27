@@ -47,7 +47,7 @@ class WebsiteAuthApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/me").status_code, 401)
 
         sent_codes = []
-        with patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (sent_codes.append(code) or True, "sent")):
+        with patch.object(main, "_env", return_value="configured"), patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (sent_codes.append(code) or True, "sent")):
             login = self.client.post("/api/auth/login", json={
                 "email": "test@example.com",
                 "password": "a sufficiently long password",
@@ -278,7 +278,7 @@ class WebsiteAuthApiTests(unittest.TestCase):
             "vault": {"memories": [], "chats": {}},
         }
         issued = []
-        with patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (issued.append(code) or True, "sent")), patch.object(main, "_send_login_email", return_value=True) as send_email:
+        with patch.object(main, "_env", return_value="configured"), patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (issued.append(code) or True, "sent")), patch.object(main, "_send_login_email", return_value=True) as send_email:
             response = self.client.post("/api/auth/login", json={
                 "email": "test@example.com",
                 "password": "a sufficiently long password",
@@ -299,7 +299,7 @@ class WebsiteAuthApiTests(unittest.TestCase):
             "password": hash_password("a sufficiently long password"),
             "vault": {"memories": [], "chats": {}},
         }
-        with patch.object(main, "send_login_otp", return_value=(True, "sent")):
+        with patch.object(main, "_env", return_value="configured"), patch.object(main, "send_login_otp", return_value=(True, "sent")):
             login = self.client.post("/api/auth/login", json={
                 "email": "test@example.com", "password": "a sufficiently long password",
             })
@@ -317,7 +317,7 @@ class WebsiteAuthApiTests(unittest.TestCase):
             "vault": {"memories": [], "chats": {}},
         }
         issued = []
-        with patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (issued.append(code) or True, "sent")):
+        with patch.object(main, "_env", return_value="configured"), patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (issued.append(code) or True, "sent")):
             response = self.client.post("/api/auth/login", json={
                 "email": "legacy@example.com",
                 "password": "old-password",
