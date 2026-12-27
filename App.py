@@ -15,7 +15,7 @@ import urllib.request
 
 from gradio_client import Client, handle_file
 from security import hash_password, verify_password
-from yn12_core import prepare_uploaded_image, clean_inline_math, render_latex_png, build_pdf_bytes, build_docx_bytes
+from yn12_core import prepare_uploaded_image, clean_inline_math, render_latex_png, build_pdf_bytes, build_docx_bytes, load_vault_from_drive, save_vault_to_drive
 
 import matplotlib
 matplotlib.use("Agg")
@@ -93,15 +93,7 @@ def load_vault() -> dict:
         st.session_state["vault_sync_status"] = "not_configured"
         return {"memories": [], "chats": {}}
     try:
-        payload = json.dumps({"secret": secret, "action": "load_vault"}).encode("utf-8")
-        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError("Google Apps Script returned an unexpected vault response.")
-        data.setdefault("memories", [])
-        data.setdefault("chats", {})
-        data.setdefault("users", {})
+        data = load_vault_from_drive(url, secret)
         st.session_state["vault_sync_status"] = "synced"
         return data
     except Exception as error:
@@ -119,10 +111,7 @@ def save_vault(vault: dict) -> bool:
         st.session_state["vault_sync_status"] = "not_configured"
         return False
     try:
-        payload = json.dumps({"secret": secret, "action": "save_vault", "vault_json": json.dumps(vault)}).encode("utf-8")
-        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as response:
-            response.read()
+        save_vault_to_drive(vault, url, secret)
         st.session_state["vault_sync_status"] = "synced"
         return True
     except Exception as error:
