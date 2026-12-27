@@ -42,10 +42,13 @@ def send_signup_email(name: str, recipient: str) -> tuple[bool, str]:
 
     host = st.secrets.get("SMTP_HOST", "smtp.gmail.com")
     port = int(st.secrets.get("SMTP_PORT", 465))
-    username = st.secrets.get("SMTP_USERNAME", "")
-    password = st.secrets.get("SMTP_PASSWORD", "")
-    sender = st.secrets.get("SMTP_FROM_EMAIL", username)
-    sender_name = st.secrets.get("SMTP_FROM_NAME", "YN-12")
+    username = str(st.secrets.get("SMTP_USERNAME", "")).strip()
+    # Google displays App Passwords in groups; remove spaces before SMTP authentication.
+    password = str(st.secrets.get("SMTP_PASSWORD", "")).replace(" ", "").replace("\\n", "").strip()
+    sender = str(st.secrets.get("SMTP_FROM_EMAIL", username)).strip()
+    sender_name = str(st.secrets.get("SMTP_FROM_NAME", "YN-12")).strip()
+    if sender.lower() != username.lower():
+        return False, "SMTP_FROM_EMAIL should be the same Gmail address as SMTP_USERNAME when using Gmail SMTP."
 
     message = EmailMessage()
     message["Subject"] = "Your YN-12 account has been created"
