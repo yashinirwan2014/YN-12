@@ -137,6 +137,39 @@ function setAuthTab(tab) {
   $("authMessage").textContent = "";
 }
 
+function chatUpdatedAt(chat) {
+  if (chat.updated_at) {
+    const parsed = new Date(chat.updated_at);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  if (chat.updated) {
+    const parsed = new Date(chat.updated);
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+    const legacy = chat.updated.match(/^([A-Za-z]{3}) (\d{1,2}), (\d{1,2}):(\d{2}) (AM|PM)$/);
+    if (legacy) {
+      const month = new Date(legacy[1] + " 1, 2000").getMonth();
+      let hour = Number(legacy[3]) % 12;
+      if (legacy[5] === "PM") hour += 12;
+      const date = new Date();
+      date.setFullYear(date.getFullYear(), month, Number(legacy[2]));
+      date.setHours(hour, Number(legacy[4]), 0, 0);
+      return date;
+    }
+  }
+  return new Date(0);
+}
+
+function recentGroup(date) {
+  const today = new Date();
+  const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const startDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = Math.floor((startToday - startDate) / 86400000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return "Previous 7 days";
+  return "Earlier";
+}
+
 function renderHistory() {
   const root = $("history");
   root.replaceChildren();
@@ -147,15 +180,41 @@ function renderHistory() {
     root.append(empty);
     return;
   }
-  conversations.slice().reverse().forEach((chat) => {
+
+  const sorted = conversations.slice().sort((a, b) => chatUpdatedAt(b) - chatUpdatedAt(a));
+  let activeGroup = "";
+  sorted.forEach((chat) => {
+    const updated = chatUpdatedAt(chat);
+    const group = recentGroup(updated);
+    if (group !== activeGroup) {
+      const heading = document.createElement("div");
+      heading.className = "history-group";
+      heading.textContent = group;
+      root.append(heading);
+      activeGroup = group;
+    }
+
     const row = document.createElement("div");
-    row.className = "history-row";
+    row.className = "history-row" + (chat.id === currentChatId ? " current" : "");
     const open = document.createElement("button");
     open.className = "history-entry";
-    open.textContent = chat.title || "Chat";
+    open.type = "button";
+    open.title = chat.title || "Untitled chat";
+    const title = document.createElement("span");
+    title.className = "history-title";
+    title.textContent = chat.title || "Untitled chat";
+    const time = document.createElement("time");
+    time.className = "history-time";
+    time.dateTime = updated.getTime() ? updated.toISOString() : "";
+    time.textContent = updated.getTime()
+      ? (group === "Today" ? updated.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : updated.toLocaleDateString([], {month:"short", day:"numeric"}))
+      : "";
+    open.append(title, time);
     open.onclick = () => loadChat(chat.id);
+
     const remove = document.createElement("button");
     remove.className = "history-delete";
+    remove.type = "button";
     remove.textContent = "×";
     remove.title = "Delete chat";
     remove.setAttribute("aria-label", "Delete chat");
@@ -206,6 +265,7 @@ async function loadChat(id) {
   try {
     const chat = await api("/api/chats/" + encodeURIComponent(id));
     currentChatId = id;
+    renderHistory();
     current = chat.messages || [];
     messages.replaceChildren();
     welcome.hidden = true;
@@ -221,6 +281,7 @@ async function loadChat(id) {
 function newChat() {
   current = [];
   currentChatId = "";
+  renderHistory();
   messages.replaceChildren();
   welcome.hidden = false;
   promptBox.value = "";
