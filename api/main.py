@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from security import hash_password, verify_password
-from yn12_core import load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, export_google_doc
+from yn12_core import load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, send_login_notification, export_google_doc
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBSITE_DIR = os.path.join(APP_DIR, "website")
@@ -164,6 +164,14 @@ def _send_welcome_email(name: str, recipient: str) -> bool:
     return sent
 
 
+def _send_login_email(name: str, recipient: str) -> bool:
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
+    sent, _message = send_login_notification(
+        name, recipient, dict(os.environ), now.strftime("%A, %d %B %Y at %I:%M:%S %p IST")
+    )
+    return sent
+
+
 def current_email(request: Request) -> str:
     email = request.session.get("email")
     if not email:
@@ -256,7 +264,8 @@ def login(data: LoginInput, request: Request):
     request.session.clear()
     request.session["email"] = email
     request.session["name"] = user.get("name", email)
-    return {"ok": True, "email": email, "name": user.get("name", email)}
+    login_email_sent = _send_login_email(user.get("name", email), email)
+    return {"ok": True, "email": email, "name": user.get("name", email), "login_email_sent": login_email_sent}
 
 
 @app.post("/api/auth/logout")
