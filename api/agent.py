@@ -18,7 +18,7 @@ from ddgs import DDGS
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pypdf import PdfReader
 from gradio_client import Client, handle_file
-from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_ollama_tool_loop
+from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_ollama_tool_loop, current_time_ist, safe_calculate_math, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault
 
 
 def _env(name: str, default: str = "") -> str:
@@ -84,41 +84,20 @@ class YN12Agent:
         self.tool_map = {fn.__name__: fn for fn in self.functions}
 
     def get_current_time(self) -> str:
-        """Returns the current date and time in IST."""
         self.tools_used.append("🕒 Time")
-        return _ist_now().strftime("%A, %B %d, %Y at %I:%M:%S %p IST")
+        return current_time_ist()
 
     def calculate_math(self, expression: str) -> str:
-        """Evaluates a basic arithmetic expression accurately."""
         self.tools_used.append("🧮 Math")
-        return _safe_math(expression)
+        return safe_calculate_math(expression)
 
     def search_wikipedia(self, topic: str) -> str:
-        """Searches Wikipedia for encyclopedic facts and summaries."""
         self.tools_used.append(f"📚 Wikipedia ({topic})")
-        headers = {"User-Agent": "YN12-Agent/1.0"}
-        try:
-            search_url = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + urllib.parse.quote(topic) + "&format=json&srlimit=1"
-            with urllib.request.urlopen(urllib.request.Request(search_url, headers=headers), timeout=10) as response:
-                hits = json.loads(response.read().decode()).get("query", {}).get("search", [])
-            if not hits: return f"No Wikipedia page found for '{topic}'."
-            title = hits[0]["title"].replace(" ", "_")
-            page_url = "https://en.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(title)
-            with urllib.request.urlopen(urllib.request.Request(page_url, headers=headers), timeout=10) as response:
-                page = json.loads(response.read().decode())
-            return f"Title: {page.get('title', title)}\nSummary: {page.get('extract', '')}\nLink: {page.get('content_urls', {}).get('desktop', {}).get('page', '')}"
-        except Exception as error:
-            return f"Wikipedia error: {error}"
+        return search_wikipedia_summary(topic)
 
     def search_web(self, query: str) -> str:
-        """Searches the live internet for recent news, facts, or web information."""
         self.tools_used.append(f"🌐 Web ({query})")
-        try:
-            results = DDGS().text(query, max_results=5)
-            if not results: return "No web results found."
-            return "\n\n".join(f"- {item.get('title','')}\n  {item.get('body','')}\n  {item.get('href','')}" for item in results)
-        except Exception as error:
-            return f"Web search error: {error}"
+        return search_web_results(query)
 
     def open_slate(self, title: str, markdown_content: str) -> str:
         """Opens or updates the YN-12 Slate document workspace with Markdown and LaTeX."""
@@ -196,26 +175,12 @@ class YN12Agent:
             return f"Hugging Face Wan 2.2 video generation failed: {error}"
 
     def save_memory(self, fact: str) -> str:
-        """Saves an important fact or preference to the user's permanent YN-12 memory."""
         self.tools_used.append("🧠 Saved Memory")
-        fact = fact.strip()[:2000]
-        if fact and fact not in self.vault["memories"]:
-            self.vault["memories"].append(fact)
-        return f"Remembered: {fact}"
+        return save_memory_in_vault(self.vault, fact)
 
     def search_past_chats(self, keyword: str = "") -> str:
-        """Searches the user's saved previous conversations."""
         self.tools_used.append(f"🔎 Past Chats ({keyword or 'recent'})")
-        kw = keyword.lower().strip()
-        matches = []
-        for cid, chat in reversed(list(self.vault.get("chats", {}).items())):
-            if cid == self.chat_id: continue
-            messages = chat.get("messages", [])
-            convo = "\n".join(f"{m.get('role','').upper()}: {m.get('content','')}" for m in messages)
-            if not kw or kw in chat.get("title", "").lower() or kw in convo.lower():
-                matches.append(f"### {chat.get('title','Chat')} ({chat.get('updated','')})\n{convo[:2500]}")
-            if len(matches) == 3: break
-        return "\n\n---\n\n".join(matches) if matches else f"No past chats matched '{keyword}'."
+        return search_chats_in_vault(self.vault, self.chat_id, keyword)
 
     def ask(self, prompt: str, attachments: list[dict]) -> dict:
         memories = self.vault.get("memories", [])
