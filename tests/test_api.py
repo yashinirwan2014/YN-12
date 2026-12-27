@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from api import main
 from api.agent import _safe_math
+from security import hash_password
 from yn12_core import clean_inline_math as _clean_inline_math, run_ollama_tool_loop, save_memory_in_vault, search_chats_in_vault
 
 
@@ -261,6 +262,21 @@ class WebsiteAuthApiTests(unittest.TestCase):
             time.sleep(0.02)
         self.assertEqual(status.json()["status"], "completed")
         self.assertEqual(status.json()["result"]["reply"], "finished")
+
+    def test_successful_login_sends_notification_email(self):
+        self.root["users"]["test@example.com"] = {
+            "name": "Test User",
+            "password": hash_password("a sufficiently long password"),
+            "vault": {"memories": [], "chats": {}},
+        }
+        with patch.object(main, "_send_login_email", return_value=True) as send_email:
+            response = self.client.post("/api/auth/login", json={
+                "email": "test@example.com",
+                "password": "a sufficiently long password",
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["login_email_sent"])
+        send_email.assert_called_once_with("Test User", "test@example.com")
 
     def test_login_upgrades_legacy_sha256_hash(self):
         import hashlib
