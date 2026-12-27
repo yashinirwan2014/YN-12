@@ -1,0 +1,272 @@
+from __future__ import annotations
+
+import json
+import os
+import re
+import smtplib
+import ssl
+import urllib.request
+from email.message import EmailMessage
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.sessions import SessionMiddleware
+
+from security import hash_password, verify_password
+
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WEBSITE_DIR = os.path.join(APP_DIR, "website")
+IS_PRODUCTION = os.getenv("YN12_ENV", "development").lower() == "production"
+SESSION_SECRET = os.getenv("YN12_SESSION_SECRET", "")
+if IS_PRODUCTION and len(SESSION_SECRET) < 32:
+    raise RuntimeError("Set YN12_SESSION_SECRET to a random value of at least 32 characters.")
+if not SESSION_SECRET:
+    # Local-only fallback. Production refuses to start without a persistent secret.
+    import secrets
+    SESSION_SECRET = secrets.token_urlsafe(48)
+
+app = FastAPI(title="YN-12 API", version="0.1.0")
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=SESSION_SECRET,
+    session_cookie="yn12_session",
+    max_age=60 * 60 * 24 * 14,
+    same_site="lax",
+    https_only=IS_PRODUCTION,
+)
+
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+MAX_CHAT_COUNT = 30
+
+
+class SignupInput(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=10, max_length=256)
+
+
+class LoginInput(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
+def _required_env(name: str) -> str:
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise HTTPException(status_code=503, detail=f"Server configuration is missing: {name}")
+    return value
+
+
+def load_root_vault() -> dict[str, Any]:
+    url = os.getenv("APPS_SCRIPT_URL", "").strip()
+    secret = os.getenv("DRIVE_SECRET", "").strip()
+    if not url or not secret:
+        raise HTTPException(status_code=503, detail="Google Drive vault is not configured on the YN-12 server.")
+    payload = json.dumps({"secret": secret, "action": "load_vault"}).encode("utf-8")
+    request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="Could not load the YN-12 account vault.") from error
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=503, detail="The YN-12 vault returned an invalid response.")
+    data.setdefault("users", {})
+    return data
+
+
+def save_root_vault(vault: dict[str, Any]) -> None:
+    url = os.getenv("APPS_SCRIPT_URL", "").strip()
+    secret = os.getenv("DRIVE_SECRET", "").strip()
+    if not url or not secret:
+        raise HTTPException(status_code=503, detail="Google Drive vault is not configured on the YN-12 server.")
+    payload = json.dumps({
+        "secret": secret,
+        "action": "save_vault",
+        "vault_json": json.dumps(vault),
+    }).encode("utf-8")
+    request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            response.read()
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="Could not save the YN-12 account vault.") from error
+
+
+def _send_welcome_email(name: str, recipient: str) -> bool:
+    required = ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL")
+    if any(not os.getenv(key, "").strip() for key in required):
+        return False
+    host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
+    port = int(os.getenv("SMTP_PORT", "465"))
+    username = os.getenv("SMTP_USERNAME", "").strip()
+    password = os.getenv("SMTP_PASSWORD", "").replace(" ", "").strip()
+    sender = os.getenv("SMTP_FROM_EMAIL", username).strip()
+    sender_name = os.getenv("SMTP_FROM_NAME", "YN-12").strip()
+    if sender.lower() != username.lower():
+        return False
+    message = EmailMessage()
+    message["Subject"] = "Your YN-12 account has been created"
+    message["From"] = f"{sender_name} <{sender}>"
+    message["To"] = recipient
+    message.set_content(
+        f"Hi {name},\n\nYour YN-12 account was created successfully. "
+        "You can now sign in using this email address and your chosen password.\n\n— YN-12"
+    )
+    try:
+        context = ssl.create_default_context()
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, context=context, timeout=20) as server:
+                server.login(username, password)
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                server.login(username, password)
+                server.send_message(message)
+        return True
+    except Exception:
+        return False
+
+
+def current_email(request: Request) -> str:
+    email = request.session.get("email")
+    if not email:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Please sign in.")
+    return str(email)
+
+
+def _user_vault(root: dict[str, Any], email: str) -> dict[str, Any]:
+    user = root.get("users", {}).get(email)
+    if not isinstance(user, dict):
+        raise HTTPException(status_code=401, detail="Your session is no longer valid. Please sign in again.")
+    vault = user.setdefault("vault", {"memories": [], "chats": {}})
+    vault.setdefault("memories", [])
+    vault.setdefault("chats", {})
+    return vault
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "service": "yn12-api"}
+
+
+@app.post("/api/auth/signup")
+def signup(data: SignupInput, request: Request):
+    name = data.name.strip()
+    email = data.email.strip().lower()
+    if not name or not EMAIL_RE.fullmatch(email):
+        raise HTTPException(status_code=400, detail="Enter a valid name and email address.")
+    root = load_root_vault()
+    users = root.setdefault("users", {})
+    if email in users:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    users[email] = {
+        "name": name,
+        "password": hash_password(data.password),
+        "vault": {"memories": [], "chats": {}},
+    }
+    save_root_vault(root)
+    request.session.clear()
+    request.session["email"] = email
+    request.session["name"] = name
+    email_sent = _send_welcome_email(name, email)
+    return {"ok": True, "email": email, "name": name, "welcome_email_sent": email_sent}
+
+
+@app.post("/api/auth/login")
+def login(data: LoginInput, request: Request):
+    email = data.email.strip().lower()
+    root = load_root_vault()
+    user = root.get("users", {}).get(email)
+    valid, upgrade = verify_password(data.password, user.get("password", "") if isinstance(user, dict) else "")
+    if not valid:
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    if upgrade:
+        user["password"] = hash_password(data.password)
+        save_root_vault(root)
+    request.session.clear()
+    request.session["email"] = email
+    request.session["name"] = user.get("name", email)
+    return {"ok": True, "email": email, "name": user.get("name", email)}
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request):
+    request.session.clear()
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(request: Request, email: str = Depends(current_email)):
+    root = load_root_vault()
+    user = root.get("users", {}).get(email)
+    if not isinstance(user, dict):
+        request.session.clear()
+        raise HTTPException(status_code=401, detail="Your session is no longer valid. Please sign in again.")
+    return {"email": email, "name": user.get("name", email)}
+
+
+@app.get("/api/vault")
+def get_vault(email: str = Depends(current_email)):
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    chats = vault.get("chats", {})
+    summaries = [
+        {"id": chat_id, "title": item.get("title", "Chat"), "updated": item.get("updated", "")}
+        for chat_id, item in chats.items()
+    ]
+    return {"memories": vault.get("memories", []), "chats": summaries[-MAX_CHAT_COUNT:]}
+
+
+@app.post("/api/memories")
+def add_memory(data: dict[str, str], email: str = Depends(current_email)):
+    fact = str(data.get("fact", "")).strip()
+    if not fact or len(fact) > 2000:
+        raise HTTPException(status_code=400, detail="Memory must contain 1–2000 characters.")
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    if fact not in vault["memories"]:
+        vault["memories"].append(fact)
+        save_root_vault(root)
+    return {"memories": vault["memories"]}
+
+
+@app.delete("/api/memories")
+def delete_memory(data: dict[str, str], email: str = Depends(current_email)):
+    fact = str(data.get("fact", "")).strip()
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    vault["memories"] = [item for item in vault["memories"] if item != fact]
+    save_root_vault(root)
+    return {"memories": vault["memories"]}
+
+
+@app.get("/api/chats/{chat_id}")
+def get_chat(chat_id: str, email: str = Depends(current_email)):
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    chat = vault["chats"].get(chat_id)
+    if not isinstance(chat, dict):
+        raise HTTPException(status_code=404, detail="Chat not found.")
+    return chat
+
+
+@app.delete("/api/chats/{chat_id}")
+def delete_chat(chat_id: str, email: str = Depends(current_email)):
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    if chat_id not in vault["chats"]:
+        raise HTTPException(status_code=404, detail="Chat not found.")
+    del vault["chats"][chat_id]
+    save_root_vault(root)
+    return {"ok": True}
+
+
+# The website is served by this same origin so its HttpOnly session cookie is first-party.
+if os.path.isdir(WEBSITE_DIR):
+    app.mount("/", StaticFiles(directory=WEBSITE_DIR, html=True), name="website")
