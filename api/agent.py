@@ -363,6 +363,8 @@ class YN12Agent:
             if len(raw) > 8 * 1024 * 1024: raise ValueError(f"{name} exceeds the 8 MB upload limit.")
             if mime.startswith("image/"):
                 image = Image.open(io.BytesIO(raw))
+                if image.width * image.height > 25_000_000:
+                    raise ValueError(f"{name} is too large to process safely.")
                 image = ImageOps.exif_transpose(image).convert("RGB")
                 original = io.BytesIO(); image.save(original, format="PNG")
                 scan = image.copy()
