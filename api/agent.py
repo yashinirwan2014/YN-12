@@ -18,7 +18,7 @@ from ddgs import DDGS
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pypdf import PdfReader
 from gradio_client import Client, handle_file
-from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc
+from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_ollama_tool_loop
 
 
 def _env(name: str, default: str = "") -> str:
@@ -265,39 +265,21 @@ class YN12Agent:
         user_message = {"role": "user", "content": user_content}
         if images: user_message["images"] = images
         history.append(user_message)
-        base = _env("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+        base = _env("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
         model = _env("OLLAMA_MODEL", "qwen3-vl:8b")
         api_key = _env("OLLAMA_API_KEY")
-        parsed = urllib.parse.urlparse(base)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise RuntimeError("Set a valid OLLAMA_BASE_URL on the API server.")
-        if api_key and parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1"):
-            raise RuntimeError("Remote Ollama endpoints with an API key must use HTTPS.")
-        for _ in range(8):
-            payload = {"model": model, "messages": history, "tools": self.tools, "stream": False, "options": {"temperature": 0.6}}
-            headers = {"Content-Type": "application/json"}
-            if api_key: headers["Authorization"] = f"Bearer {api_key}"
-            request = urllib.request.Request(f"{base}/api/chat", data=json.dumps(payload).encode(), headers=headers)
-            with urllib.request.urlopen(request, timeout=600) as response:
-                result = json.loads(response.read().decode())
-            message = result.get("message", {})
-            history.append(message)
-            calls = message.get("tool_calls", [])
-            if not calls:
-                reply = message.get("content", "")
-                self.messages.append({"role": "user", "content": prompt, "images": self._pending_user_images})
-                self.messages.append({"role": "assistant", "content": reply, "tools": self.tools_used, "images": self.images, "videos": self.videos})
-                return {"reply": reply, "tools": self.tools_used, "images": self.images, "videos": self.videos, "slate_title": self.slate_title, "slate_content": self.slate_content, "messages": self.messages}
-            for call in calls:
-                function = call.get("function", {})
-                name, args = function.get("name", ""), function.get("arguments", {}) or {}
-                target = self.tool_map.get(name)
-                try:
-                    output = str(target(**args)) if target else f"Tool not found: {name}"
-                except Exception as error:
-                    output = f"Tool error: {error}"
-                history.append({"role": "tool", "tool_name": name, "content": output})
-        raise RuntimeError("Local model exceeded the tool-call limit for one turn.")
+
+        def execute_tool(name, args):
+            target = self.tool_map.get(name)
+            return target(**args) if target else f"Tool not found: {name}"
+
+        history, message = run_ollama_tool_loop(
+            history, model, base, api_key, self.tools, execute_tool
+        )
+        reply = message.get("content", "")
+        self.messages.append({"role": "user", "content": prompt, "images": self._pending_user_images})
+        self.messages.append({"role": "assistant", "content": reply, "tools": self.tools_used, "images": self.images, "videos": self.videos})
+        return {"reply": reply, "tools": self.tools_used, "images": self.images, "videos": self.videos, "slate_title": self.slate_title, "slate_content": self.slate_content, "messages": self.messages}
 
     def _png_bytes(self, image: Image.Image) -> bytes:
         output = io.BytesIO()
