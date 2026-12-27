@@ -17,11 +17,8 @@ from typing import Any
 from ddgs import DDGS
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pypdf import PdfReader
-from fpdf import FPDF
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 from gradio_client import Client, handle_file
+from yn12_core import build_pdf_bytes, build_docx_bytes
 
 
 def _env(name: str, default: str = "") -> str:
@@ -62,95 +59,6 @@ def _safe_math(expression: str) -> str:
         return str(value)
     except Exception as error:
         return f"Math error: {error}"
-
-
-def _clean_inline_math(text: str) -> str:
-    slash = chr(92)
-    replacements = {
-        slash + "alpha": "α", slash + "beta": "β", slash + "gamma": "γ", slash + "delta": "δ",
-        slash + "Delta": "Δ", slash + "theta": "θ", slash + "lambda": "λ", slash + "mu": "μ",
-        slash + "pi": "π", slash + "rho": "ρ", slash + "sigma": "σ", slash + "phi": "φ",
-        slash + "omega": "ω", slash + "Omega": "Ω", slash + "times": "×", slash + "cdot": "·",
-        slash + "pm": "±", slash + "approx": "≈", slash + "neq": "≠", slash + "leq": "≤",
-        slash + "geq": "≥", slash + "infty": "∞", slash + "rightarrow": "→", slash + "to": "→",
-    }
-    for source, target in replacements.items():
-        text = text.replace(source, target)
-    return text.replace("^\\circ", "°").replace("^2", "²").replace("^3", "³")
-
-
-def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
-    pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
-    pdf.add_page()
-    font_dir = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
-    regular = os.path.join(font_dir, "DejaVuSans.ttf")
-    bold = os.path.join(font_dir, "DejaVuSans-Bold.ttf")
-    if os.path.exists(regular):
-        pdf.add_font("DejaVu", "", regular)
-        pdf.add_font("DejaVu", "B", bold)
-        family = "DejaVu"
-    else:
-        family = "Arial"
-    pdf.set_font(family, "B", 18)
-    pdf.multi_cell(0, 10, title)
-    pdf.ln(3)
-    parts = re.split(chr(92) + "$" + chr(92) + "$(.*?)" + chr(92) + "$" + chr(92) + "$", markdown_content, flags=re.DOTALL)
-    temporary = []
-    try:
-        for index, part in enumerate(parts):
-            if index % 2:
-                path = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
-                temporary.append(path)
-                expr = part.strip().replace(chr(92) + "text{", chr(92) + "mathrm{")
-                try:
-                    fig = plt.figure(figsize=(0.01, 0.01))
-                    fig.text(0, 0, f"${expr}$", fontsize=15)
-                    fig.savefig(path, dpi=200, bbox_inches="tight", pad_inches=0.12, facecolor="white")
-                    plt.close(fig)
-                    with Image.open(path) as image:
-                        width, height = image.size
-                    width_mm = min((width / 200) * 25.4, 165)
-                    if pdf.get_y() + width_mm * height / max(width, 1) + 6 > pdf.h - pdf.b_margin:
-                        pdf.add_page()
-                    pdf.image(path, x=(pdf.w - width_mm) / 2, w=width_mm)
-                    pdf.ln(4)
-                except Exception:
-                    plt.close("all")
-                    pdf.set_font(family, "", 10)
-                    pdf.multi_cell(0, 6, part)
-            else:
-                for raw in part.splitlines():
-                    line = _clean_inline_math(raw.strip()).replace("**", "")
-                    if not line:
-                        pdf.ln(3)
-                    elif line.startswith("### "):
-                        pdf.set_font(family, "B", 12); pdf.multi_cell(0, 7, line[4:])
-                    elif line.startswith("## "):
-                        pdf.set_font(family, "B", 14); pdf.multi_cell(0, 8, line[3:])
-                    elif line.startswith("# "):
-                        pdf.set_font(family, "B", 15); pdf.multi_cell(0, 9, line[2:])
-                    elif line.startswith(("- ", "* ")):
-                        pdf.set_font(family, "", 10); pdf.multi_cell(0, 6, "- " + line[2:])
-                    else:
-                        pdf.set_font(family, "", 10); pdf.multi_cell(0, 6, line)
-        return bytes(pdf.output())
-    finally:
-        for path in temporary:
-            try: os.remove(path)
-            except OSError: pass
-
-
-def build_docx_bytes(title: str, markdown_content: str) -> bytes:
-    import pypandoc
-    path = tempfile.NamedTemporaryFile(suffix=".docx", delete=False).name
-    try:
-        pypandoc.convert_text(f"# {title}\n\n{markdown_content}", "docx", format="markdown+tex_math_dollars", outputfile=path, extra_args=["--standalone"])
-        with open(path, "rb") as handle:
-            return handle.read()
-    finally:
-        try: os.remove(path)
-        except OSError: pass
 
 
 class YN12Agent:
