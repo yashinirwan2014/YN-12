@@ -46,11 +46,19 @@ class WebsiteAuthApiTests(unittest.TestCase):
         self.client.post("/api/auth/logout")
         self.assertEqual(self.client.get("/api/me").status_code, 401)
 
-        login = self.client.post("/api/auth/login", json={
-            "email": "test@example.com",
-            "password": "a sufficiently long password",
-        })
+        sent_codes = []
+        with patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (sent_codes.append(code) or True, "sent")):
+            login = self.client.post("/api/auth/login", json={
+                "email": "test@example.com",
+                "password": "a sufficiently long password",
+            })
         self.assertEqual(login.status_code, 200)
+        self.assertTrue(login.json()["otp_required"])
+        self.assertEqual(self.client.get("/api/me").status_code, 401)
+        verified = self.client.post("/api/auth/verify-otp", json={
+            "challenge_id": login.json()["challenge_id"], "code": sent_codes[0],
+        })
+        self.assertEqual(verified.status_code, 200)
         self.assertEqual(self.client.get("/api/me").status_code, 200)
 
     def test_signup_rejects_duplicate_and_short_password(self):
@@ -269,14 +277,37 @@ class WebsiteAuthApiTests(unittest.TestCase):
             "password": hash_password("a sufficiently long password"),
             "vault": {"memories": [], "chats": {}},
         }
-        with patch.object(main, "_send_login_email", return_value=True) as send_email:
+        issued = []
+        with patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (issued.append(code) or True, "sent")), patch.object(main, "_send_login_email", return_value=True) as send_email:
             response = self.client.post("/api/auth/login", json={
                 "email": "test@example.com",
                 "password": "a sufficiently long password",
             })
+            self.assertEqual(self.client.get("/api/me").status_code, 401)
+            verified = self.client.post("/api/auth/verify-otp", json={
+                "challenge_id": response.json()["challenge_id"], "code": issued[0],
+            })
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.json()["login_email_sent"])
+        self.assertEqual(verified.status_code, 200)
+        self.assertTrue(verified.json()["login_email_sent"])
         send_email.assert_called_once_with("Test User", "test@example.com")
+
+
+    def test_login_rejects_wrong_otp_without_authenticating(self):
+        self.root["users"]["test@example.com"] = {
+            "name": "Test User",
+            "password": hash_password("a sufficiently long password"),
+            "vault": {"memories": [], "chats": {}},
+        }
+        with patch.object(main, "send_login_otp", return_value=(True, "sent")):
+            login = self.client.post("/api/auth/login", json={
+                "email": "test@example.com", "password": "a sufficiently long password",
+            })
+        rejected = self.client.post("/api/auth/verify-otp", json={
+            "challenge_id": login.json()["challenge_id"], "code": "000000",
+        })
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(self.client.get("/api/me").status_code, 401)
 
     def test_login_upgrades_legacy_sha256_hash(self):
         import hashlib
