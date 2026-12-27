@@ -4,7 +4,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api import main
-from api.agent import _safe_math, _clean_inline_math
+from api.agent import _safe_math
+from yn12_core import clean_inline_math as _clean_inline_math
 
 
 class WebsiteAuthApiTests(unittest.TestCase):
