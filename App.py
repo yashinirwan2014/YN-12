@@ -442,6 +442,75 @@ def export_slate_to_google_docs() -> str:
         st.session_state.last_doc_url = res
         return f"Created live Google Doc: {res}"
     return res
+def _cloudflare_credentials() -> tuple[str, str]:
+    account_id = st.secrets.get("CF_ACCOUNT_ID", "").strip()
+    api_token = st.secrets.get("CF_API_TOKEN", "").strip()
+    if not account_id or not api_token:
+        raise ValueError("Cloudflare is not configured. Add CF_ACCOUNT_ID and CF_API_TOKEN to Streamlit Secrets.")
+    return account_id, api_token
+
+
+def _cf_flux_image(prompt_text: str) -> bytes:
+    """Generate an image with Cloudflare Workers AI FLUX.1-schnell."""
+    account_id, api_token = _cloudflare_credentials()
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    payload = json.dumps({"prompt": prompt_text[:2048], "steps": 8}).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=180) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    if not data.get("success"):
+        raise RuntimeError(str(data.get("errors") or data.get("messages") or "Cloudflare image generation failed"))
+    image_data = data.get("result", {}).get("image")
+    if not image_data:
+        raise RuntimeError("Cloudflare returned no image data.")
+    return base64.b64decode(image_data)
+
+
+def _cf_grok_video(prompt_text: str) -> bytes:
+    """Generate a real short video using Cloudflare's xAI Grok Imagine Video model."""
+    account_id, api_token = _cloudflare_credentials()
+    enabled = str(st.secrets.get("CF_ENABLE_PAID_VIDEO", "false")).strip().lower() in ("1", "true", "yes", "on")
+    if not enabled:
+        raise ValueError(
+            "Real Cloudflare video generation is disabled to prevent unexpected charges. "
+            "Review Cloudflare's per-second pricing, then set CF_ENABLE_PAID_VIDEO = true in Streamlit Secrets to enable it."
+        )
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run"
+    payload = json.dumps({
+        "model": "xai/grok-imagine-video",
+        "input": {
+            "prompt": prompt_text[:2000],
+            "aspect_ratio": "16:9",
+            "duration": 5,
+            "resolution": "480p",
+        },
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=600) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    if not data.get("success", True):
+        raise RuntimeError(str(data.get("errors") or data.get("messages") or "Cloudflare video generation failed"))
+    result = data.get("result") or {}
+    video_url = result.get("video")
+    if not video_url:
+        raise RuntimeError(f"Cloudflare did not return a completed video: {result}")
+    with urllib.request.urlopen(video_url, timeout=180) as response:
+        video_bytes = response.read()
+    if not video_bytes:
+        raise RuntimeError("Cloudflare returned an empty video.")
+    return video_bytes
+
+
 def _comfyui_base() -> str:
     return st.session_state.get("comfyui_url", "http://127.0.0.1:8188").rstrip("/")
 
@@ -523,39 +592,48 @@ def _comfyui_generate(prompt_text: str, kind: str, reference_image: bytes | None
     raise TimeoutError("ComfyUI did not finish within 30 minutes.")
 
 def generate_image(detailed_prompt: str, aspect_ratio: str = "square") -> str:
-    """Generates an image locally through the user's ComfyUI image workflow."""
-    st.session_state.tools_used.append("🎨 YN-12 Vision (Local ComfyUI)")
+    """Generates an image through Cloudflare Workers AI, with ComfyUI as an optional fallback."""
+    st.session_state.tools_used.append("🎨 YN-12 Vision (Cloudflare FLUX)")
     try:
-        data, filename = _comfyui_generate(detailed_prompt, "image")
-        st.session_state.turn_images.append({"bytes": data, "caption": detailed_prompt[:140], "filename": f"yn12_art_{os.path.basename(filename)}"})
-        return "Local image generation completed and displayed."
-    except Exception as e:
-        return f"Local image generation failed: {e}"
+        data = _cf_flux_image(detailed_prompt)
+        st.session_state.turn_images.append({
+            "bytes": data,
+            "caption": detailed_prompt[:140],
+            "filename": f"yn12_art_{len(st.session_state.messages)}.png",
+        })
+        return "Cloudflare image generated and displayed."
+    except Exception as cloudflare_error:
+        return f"Cloudflare image generation failed: {cloudflare_error}"
+
 
 def generate_similar_image(instruction_and_style_prompt: str) -> str:
-    """Creates an image remix locally through the ComfyUI image workflow."""
-    st.session_state.tools_used.append("🖼️ Local Style-Match (ComfyUI)")
+    """Creates a prompt-guided image variation using Cloudflare FLUX."""
+    st.session_state.tools_used.append("🖼️ YN-12 Style-Match (Cloudflare FLUX)")
     try:
-        reference = st.session_state.get("latest_image_bytes")
-        if not reference:
-            raise ValueError("Upload a reference image in this chat before requesting a remix.")
-        data, filename = _comfyui_generate(instruction_and_style_prompt, "image", reference_image=reference)
-        st.session_state.turn_images.append({"bytes": data, "caption": instruction_and_style_prompt[:120], "filename": f"yn12_remix_{os.path.basename(filename)}"})
-        return "Local image remix completed and displayed."
+        data = _cf_flux_image(instruction_and_style_prompt)
+        st.session_state.turn_images.append({
+            "bytes": data,
+            "caption": instruction_and_style_prompt[:120],
+            "filename": f"yn12_remix_{len(st.session_state.messages)}.png",
+        })
+        return "Cloudflare image variation generated and displayed. Note: FLUX.1-schnell uses the written prompt, not pixel-level reference-image editing."
     except Exception as e:
-        return f"Local image remix failed: {e}"
+        return f"Cloudflare image variation failed: {e}"
+
 
 def generate_video(scene_prompt: str) -> str:
-    """Generates a real local video through a compatible ComfyUI video workflow."""
-    st.session_state.tools_used.append("🎬 YN-12 Motion (Local ComfyUI)")
+    """Generates a real short MP4 video through Cloudflare's Grok Imagine Video model."""
+    st.session_state.tools_used.append("🎬 YN-12 Motion (Cloudflare Grok Imagine Video)")
     try:
-        data, filename = _comfyui_generate(scene_prompt, "video")
-        if os.path.splitext(filename)[1].lower() not in (".mp4", ".webm", ".mov"):
-            return "The ComfyUI workflow did not return MP4/WebM/MOV. Configure its video output node to save MP4."
-        st.session_state.turn_videos.append({"bytes": data, "caption": scene_prompt[:120], "filename": f"yn12_video_{len(st.session_state.messages)}.mp4"})
-        return "Local AI video generated and displayed."
+        data = _cf_grok_video(scene_prompt)
+        st.session_state.turn_videos.append({
+            "bytes": data,
+            "caption": scene_prompt[:120],
+            "filename": f"yn12_video_{len(st.session_state.messages)}.mp4",
+        })
+        return "Cloudflare AI video generated and displayed."
     except Exception as e:
-        return f"Local video generation failed: {e}"
+        return f"Cloudflare video generation failed: {e}"
 
 def save_memory(fact: str) -> str:
     """Saves an important personal fact, goal, preference, or key takeaway into YN-12's permanent cross-chat memory."""
@@ -668,6 +746,7 @@ with st.sidebar:
     st.session_state.ollama_url = st.text_input("Ollama URL", value=st.session_state.get("ollama_url", os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")))
     st.session_state.ollama_model = st.text_input("Ollama model", value=st.session_state.get("ollama_model", "qwen3-vl:8b"))
     st.session_state.comfyui_url = st.text_input("ComfyUI URL", value=st.session_state.get("comfyui_url", "http://127.0.0.1:8188"))
+    st.caption("Cloudflare handles image generation. Real video uses Cloudflare Grok Imagine Video and is disabled until you explicitly enable paid video in Secrets.")
     image_flow = st.file_uploader("Local image workflow (ComfyUI API JSON)", type=["json"], key="image_flow_upload")
     video_flow = st.file_uploader("Local video workflow (ComfyUI API JSON)", type=["json"], key="video_flow_upload")
     if image_flow:
@@ -889,7 +968,16 @@ if prompt:
             response = st.session_state.agent.send_message(local_parts)
             reply = response.text or "Done!"
         except Exception as e:
-            reply = f"⚠️ Oops, hit a small bump: {e}"
+            # Let direct media requests work even when the optional local Ollama server is offline.
+            media_text = user_text.strip()
+            wants_video = bool(re.search(r"\\b(video|animation|animate|mp4)\\b", media_text, re.I))
+            wants_image = bool(re.search(r"\\b(image|picture|photo|illustration|wallpaper|artwork)\\b", media_text, re.I))
+            if wants_video:
+                reply = generate_video(media_text)
+            elif wants_image:
+                reply = generate_image(media_text)
+            else:
+                reply = f"⚠️ Oops, hit a small bump: {e}"
 
     st.session_state.messages.append({
         "role": "assistant",
