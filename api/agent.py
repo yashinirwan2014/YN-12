@@ -18,7 +18,7 @@ from ddgs import DDGS
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pypdf import PdfReader
 from gradio_client import Client, handle_file
-from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image
+from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc
 
 
 def _env(name: str, default: str = "") -> str:
@@ -128,31 +128,23 @@ class YN12Agent:
         return f"Opened '{self.slate_title}' inside YN-12 Slate. The document is ready to edit and export."
 
     def export_slate_to_google_docs(self) -> str:
-        """Exports the current YN-12 Slate document into the user's Google Drive as a Google Doc."""
+        """Export Slate through the shared original YN-12 Google Docs service."""
         self.tools_used.append("📘 Google Docs Export")
-        if not self.slate_content.strip(): return "YN-12 Slate is empty. Create a document first."
-        url, secret = _env("APPS_SCRIPT_URL"), _env("DRIVE_SECRET")
-        if not url or not secret: return "Google Docs export is not configured on the YN-12 server."
-        payload = json.dumps({"secret": secret, "title": self.slate_title, "docx_base64": base64.b64encode(build_docx_bytes(self.slate_title, self.slate_content)).decode()}).encode()
-        request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+        if not self.slate_content.strip():
+            return "YN-12 Slate is empty. Create a document first."
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                result = json.loads(response.read().decode())
-            return f"Created live Google Doc: {result['url']}" if result.get("url") else f"Google Docs export failed: {result.get('error', 'Unknown error')}"
+            url = export_google_doc(
+                self.slate_title, self.slate_content,
+                _env("APPS_SCRIPT_URL"), _env("DRIVE_SECRET")
+            )
+            return f"Created live Google Doc: {url}"
         except Exception as error:
             return f"Google Docs export failed: {error}"
 
     def _cloudflare_image(self, prompt: str) -> bytes:
-        account, token = _env("CF_ACCOUNT_ID"), _env("CF_API_TOKEN")
-        if not account or not token: raise RuntimeError("Cloudflare image generation is not configured.")
-        url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-        body = json.dumps({"prompt": prompt[:2048], "steps": 8}).encode()
-        request = urllib.request.Request(url, data=body, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(request, timeout=180) as response:
-            result = json.loads(response.read().decode())
-        image = result.get("result", {}).get("image") if result.get("success") else None
-        if not image: raise RuntimeError(str(result.get("errors") or "Cloudflare returned no image."))
-        return base64.b64decode(image)
+        return cloudflare_flux_image(
+            prompt, _env("CF_ACCOUNT_ID"), _env("CF_API_TOKEN")
+        )
 
     def generate_image(self, detailed_prompt: str, aspect_ratio: str = "square") -> str:
         """Generates a new image using Cloudflare FLUX."""
@@ -173,32 +165,11 @@ class YN12Agent:
         return result
 
     def _wan_video(self, image_bytes: bytes, prompt: str) -> bytes:
-        space = _env("HF_VIDEO_SPACE", "zerogpu-aoti/wan2-2-fp8da-aoti-faster")
-        token = _env("HF_TOKEN")
-        client = Client(space, token=token or None, verbose=False)
-        path = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
-        try:
-            with open(path, "wb") as handle: handle.write(image_bytes)
-            job = client.submit(input_image=handle_file(path), prompt=prompt[:2000], steps=4, duration_seconds=2.0, guidance_scale=1.0, guidance_scale_2=1.0, seed=42, randomize_seed=True, api_name="/generate_video")
-            result = job.result()
-        finally:
-            try: os.remove(path)
-            except OSError: pass
-        item = result[0] if isinstance(result, (tuple, list)) else result
-        if isinstance(item, dict):
-            local_path, remote_url = item.get("path"), item.get("url")
-            if local_path and os.path.isfile(local_path):
-                with open(local_path, "rb") as handle: data = handle.read()
-            elif remote_url:
-                with urllib.request.urlopen(remote_url, timeout=180) as response: data = response.read()
-            else: raise RuntimeError("Wan 2.2 returned an unrecognized result.")
-        elif isinstance(item, str) and os.path.isfile(item):
-            with open(item, "rb") as handle: data = handle.read()
-        elif isinstance(item, str) and item.startswith(("https://", "http://")):
-            with urllib.request.urlopen(item, timeout=180) as response: data = response.read()
-        else: raise RuntimeError("Wan 2.2 returned an unrecognized result.")
-        if not data: raise RuntimeError("Wan 2.2 returned an empty video.")
-        return data
+        return wan22_image_to_video(
+            image_bytes, prompt,
+            _env("HF_VIDEO_SPACE", "zerogpu-aoti/wan2-2-fp8da-aoti-faster"),
+            _env("HF_TOKEN"),
+        )
 
     def generate_video(self, scene_prompt: str) -> str:
         """Generates a short MP4 using the public Hugging Face Wan 2.2 ZeroGPU Space."""
