@@ -10,6 +10,7 @@ import re
 import tempfile
 import json
 import urllib.request
+import urllib.parse
 import base64
 import os
 import smtplib
@@ -24,6 +25,49 @@ from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from fpdf import FPDF
 import pypandoc
 
+
+
+
+def run_ollama_tool_loop(
+    messages: list[dict], model: str, base_url: str, api_key: str,
+    tools: list[dict], tool_handler, max_calls: int = 8,
+) -> tuple[list[dict], dict]:
+    """Run YN-12's shared Ollama chat/tool-call loop for either interface."""
+    base = str(base_url).rstrip("/")
+    parsed = urllib.parse.urlparse(base)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Set a valid Ollama URL beginning with http:// or https://.")
+    if api_key and parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1"):
+        raise ValueError("Use an HTTPS Ollama endpoint when OLLAMA_API_KEY is configured.")
+    for _ in range(max_calls):
+        payload = {
+            "model": model, "messages": messages, "tools": tools,
+            "stream": False, "options": {"temperature": 0.6},
+        }
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        request = urllib.request.Request(
+            f"{base}/api/chat", data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+        )
+        with urllib.request.urlopen(request, timeout=600) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        message = result.get("message", {})
+        messages.append(message)
+        calls = message.get("tool_calls", [])
+        if not calls:
+            return messages, message
+        for call in calls:
+            function = call.get("function", {})
+            name = function.get("name", "")
+            args = function.get("arguments", {}) or {}
+            try:
+                output = str(tool_handler(name, args))
+            except Exception as error:
+                output = f"Tool error: {error}"
+            messages.append({"role": "tool", "tool_name": name, "content": output})
+    raise RuntimeError("Local model exceeded the tool-call limit for one turn.")
 
 
 def send_signup_confirmation(name: str, recipient: str, config: dict) -> tuple[bool, str]:
