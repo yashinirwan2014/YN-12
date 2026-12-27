@@ -4,6 +4,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from api import main
+from api.agent import _safe_math, _clean_inline_math
 
 
 class WebsiteAuthApiTests(unittest.TestCase):
@@ -93,6 +94,77 @@ class WebsiteAuthApiTests(unittest.TestCase):
         self.assertEqual(loaded.json()["slate_content"], "# Notes")
         self.assertEqual(self.client.delete("/api/chats/chat_test_1").status_code, 200)
         self.assertEqual(self.client.get("/api/chats/chat_test_1").status_code, 404)
+
+    def test_agent_math_tool_rejects_python_execution(self):
+        self.assertEqual(_safe_math("2 + 3 * 4"), "14")
+        self.assertIn("only basic arithmetic", _safe_math("__import__('os').system('whoami')").lower())
+        self.assertIn("exponent is too large", _safe_math("2 ** 1000"))
+
+    def test_latex_cleanup(self):
+        self.assertEqual(_clean_inline_math(r"\\alpha + \\beta"), "α + β")
+
+    def test_chat_requires_login(self):
+        response = self.client.post("/api/chat", json={
+            "chat_id": "chat_test",
+            "prompt": "Hello",
+            "mode": "chat",
+            "attachments": [],
+        })
+        self.assertEqual(response.status_code, 401)
+
+    def test_chat_calls_agent_and_persists_result(self):
+        self.client.post("/api/auth/signup", json={
+            "name": "Test User",
+            "email": "test@example.com",
+            "password": "a sufficiently long password",
+        })
+
+        class FakeAgent:
+            def __init__(self, root, email, chat_id, messages, slate_title, slate_content):
+                self.messages = list(messages)
+            def run(self, prompt, attachments):
+                self.messages.extend([
+                    {"role": "user", "content": prompt, "images": []},
+                    {"role": "assistant", "content": "Hello from YN-12", "tools": [], "images": [], "videos": []},
+                ])
+                return {
+                    "reply": "Hello from YN-12",
+                    "tools": [],
+                    "images": [],
+                    "videos": [],
+                    "slate_title": "Untitled Document",
+                    "slate_content": "",
+                    "messages": self.messages,
+                }
+
+        with patch.object(main, "YN12Agent", FakeAgent):
+            response = self.client.post("/api/chat", json={
+                "chat_id": "chat_test",
+                "prompt": "Hello",
+                "mode": "chat",
+                "attachments": [],
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["reply"], "Hello from YN-12")
+        self.assertIn("chat_test", self.root["users"]["test@example.com"]["vault"]["chats"])
+
+    def test_slate_update_and_export(self):
+        self.client.post("/api/auth/signup", json={
+            "name": "Test User",
+            "email": "test@example.com",
+            "password": "a sufficiently long password",
+        })
+        saved = self.client.post("/api/chats/slate_test", json={
+            "messages": [{"role": "user", "content": "Create notes", "images": [], "videos": []}],
+            "slate_title": "Notes",
+            "slate_content": "# Notes\\n\\nA formula: $E=mc^2$",
+        })
+        self.assertEqual(saved.status_code, 200)
+        pdf = self.client.get("/api/slate/slate_test/pdf")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf.headers["content-type"], "application/pdf")
+        docx = self.client.get("/api/slate/slate_test/docx")
+        self.assertEqual(docx.status_code, 200)
 
     def test_login_upgrades_legacy_sha256_hash(self):
         import hashlib
