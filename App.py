@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 from gradio_client import Client, handle_file
+from api.comfyui import run_workflow
 from security import hash_password, verify_password
 from yn12_core import prepare_uploaded_image, clean_inline_math, render_latex_png, build_pdf_bytes, build_docx_bytes, load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, export_google_doc, cloudflare_flux_image, wan22_image_to_video, run_ollama_tool_loop, current_time_ist, safe_calculate_math, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault
 
@@ -355,41 +356,18 @@ def _replace_image_placeholder(value, image_name: str):
     return value
 
 def _comfyui_generate(prompt_text: str, kind: str, reference_image: bytes | None = None) -> tuple[bytes, str]:
+    """Run the shared YN-12 ComfyUI workflow engine."""
     workflow = _replace_prompt_placeholder(_load_workflow(kind), prompt_text)
     if reference_image:
         image_name = _comfyui_upload_image(reference_image)
         if not image_name:
             raise RuntimeError("ComfyUI did not accept the reference image.")
         workflow = _replace_image_placeholder(workflow, image_name)
-    base = _comfyui_base()
-    payload = json.dumps({"prompt": workflow, "client_id": "yn12-local"}).encode("utf-8")
-    req = urllib.request.Request(f"{base}/prompt", data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as response:
-        queued = json.loads(response.read().decode("utf-8"))
-    prompt_id = queued.get("prompt_id")
-    if not prompt_id:
-        raise RuntimeError(f"ComfyUI did not return a prompt_id: {queued}")
-    deadline = time.time() + 1800
-    while time.time() < deadline:
-        time.sleep(2)
-        with urllib.request.urlopen(f"{base}/history/{prompt_id}", timeout=30) as response:
-            history = json.loads(response.read().decode("utf-8"))
-        record = history.get(prompt_id, {})
-        files = []
-        for node_output in record.get("outputs", {}).values():
-            for category in ("videos", "gifs", "images"):
-                for item in node_output.get(category, []):
-                    files.append((item, category))
-        if files:
-            preferred = ("videos", "gifs", "images") if kind == "video" else ("images", "gifs", "videos")
-            files.sort(key=lambda pair: preferred.index(pair[1]))
-            item, category = files[0]
-            query = urllib.parse.urlencode({"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
-            with urllib.request.urlopen(f"{base}/view?{query}", timeout=120) as response:
-                return response.read(), item["filename"]
-        if record.get("status", {}).get("status_str") == "error":
-            raise RuntimeError("ComfyUI workflow failed. Check the local ComfyUI console.")
-    raise TimeoutError("ComfyUI did not finish within 30 minutes.")
+    data, filename, _category = run_workflow(
+        kind, prompt_text, workflow, reference_image=None, base_url=_comfyui_base()
+    )
+    return data, filename
+
 
 def generate_image(detailed_prompt: str, aspect_ratio: str = "square") -> str:
     """Generates an image through Cloudflare Workers AI, with ComfyUI as an optional fallback."""
