@@ -1,3 +1,6 @@
 streamlit
 google-genai
 ddgs
+fpdf2
+matplotlib
+pypandoc
