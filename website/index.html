@@ -21,6 +21,10 @@
       <button class="nav-item" data-tool="image"><span>▧</span> Create image</button>
       <button class="nav-item" data-tool="video"><span>▷</span> Create video</button>
       <button class="nav-item" data-tool="files"><span>▤</span> Files & documents</button>
+      <button class="nav-item" data-tool="python"><span>⌘</span> Python workspace</button>
+      <button class="nav-item" data-tool="website"><span>▧</span> Website builder</button>
+      <button class="nav-item" data-tool="slate"><span>▤</span> YN-12 Slate</button>
+      <button class="nav-item" data-tool="comfyui"><span>◈</span> ComfyUI workflows</button>
       <div class="history-heading"><span>RECENTS</span><button class="quiet-button" id="clearHistory">Refresh</button></div>
       <div id="history" class="history-list"><p class="empty-history">Your conversations will appear here.</p></div>
       <section class="memory-panel">
@@ -54,6 +58,41 @@
           </div>
         </div>
         <div class="messages" id="messages" aria-live="polite"></div>
+        <section class="workspace-panel" id="builderPanel" hidden>
+          <div class="workspace-heading"><div><p class="eyebrow" id="builderEyebrow">CODE WORKSPACE</p><h2 id="builderTitle">Python workspace</h2></div><span class="workspace-tag" id="builderTag">PYTHON</span></div>
+          <p class="workspace-help" id="builderHelp">Ask YN-12 to write code, or edit the code below. Python runs locally in a browser WebAssembly runtime.</p>
+          <textarea id="codeEditor" class="code-editor" spellcheck="false" aria-label="Code editor" placeholder="Ask YN-12 to create code, or write your own..."></textarea>
+          <div class="workspace-actions">
+            <button id="runCode" class="workspace-action primary">Run Python</button>
+            <button id="previewSite" class="workspace-action primary" hidden>Preview website</button>
+            <button id="downloadCode" class="workspace-action">Download file</button>
+            <button id="clearCode" class="workspace-action">Clear</button>
+          </div>
+          <div class="workspace-output-wrap"><div class="output-heading" id="outputHeading">OUTPUT</div><pre id="codeOutput" class="code-output">Your program output will appear here.</pre></div>
+          <div class="site-preview-wrap" id="sitePreviewWrap" hidden><div class="output-heading">LIVE PREVIEW</div><iframe id="sitePreview" title="Generated website preview" sandbox="allow-scripts"></iframe></div>
+        </section>
+        <section class="workspace-panel slate-panel" id="slatePanel" hidden>
+          <div class="workspace-heading"><div><p class="eyebrow">DOCUMENT WORKSPACE</p><h2>YN-12 Slate</h2></div><span class="workspace-tag">MARKDOWN + LATEX</span></div>
+          <label class="slate-label">Document title<input id="slateTitle" maxlength="200" value="Untitled Document"></label>
+          <textarea id="slateContent" class="slate-editor" spellcheck="false" placeholder="Your notes, study sheets and documents appear here..."></textarea>
+          <div class="workspace-actions">
+            <button id="saveSlate" class="workspace-action primary">Save to chat</button>
+            <button id="exportPdf" class="workspace-action">PDF</button>
+            <button id="exportDocx" class="workspace-action">DOCX</button>
+            <button id="exportGoogle" class="workspace-action">Google Docs</button>
+          </div>
+          <p class="workspace-help" id="slateStatus"></p>
+        </section>
+        <section class="workspace-panel" id="comfyPanel" hidden>
+          <div class="workspace-heading"><div><p class="eyebrow">CUSTOM WORKFLOWS</p><h2>ComfyUI</h2></div><span class="workspace-tag">API JSON</span></div>
+          <p class="workspace-help">Upload a ComfyUI API-format workflow. Use <code>__PROMPT__</code> where the prompt should go and <code>__IMAGE__</code> where an uploaded reference image filename should go. The API server must have a trusted ComfyUI connection configured.</p>
+          <label class="slate-label">Workflow type<select id="comfyKind"><option value="image">Image</option><option value="video">Video</option></select></label>
+          <label class="slate-label">Workflow JSON<input id="workflowFile" type="file" accept=".json,application/json"></label>
+          <label class="slate-label">Optional reference image<input id="workflowImage" type="file" accept="image/*"></label>
+          <label class="slate-label">Prompt<textarea id="comfyPrompt" rows="3" placeholder="Describe the output..."></textarea></label>
+          <button id="runWorkflow" class="workspace-action primary">Run workflow</button>
+          <div id="comfyOutput" class="comfy-output"></div>
+        </section>
       </section>
       <footer class="composer-wrap">
         <div class="composer" id="composer">
@@ -65,6 +104,8 @@
               <button class="tool-chip selected" data-mode="chat">◉ <span>Chat</span></button>
               <button class="tool-chip" data-mode="image">▧ <span>Image</span></button>
               <button class="tool-chip" data-mode="video">▷ <span>Video</span></button>
+              <button class="tool-chip" data-mode="python">⌘ <span>Python</span></button>
+              <button class="tool-chip" data-mode="website">▧ <span>Website</span></button>
             </div>
             <button class="send-button" id="send" aria-label="Send message">↑</button>
           </div>
