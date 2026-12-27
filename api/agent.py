@@ -17,7 +17,7 @@ from ddgs import DDGS
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pypdf import PdfReader
 from gradio_client import Client, handle_file
-from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_ollama_tool_loop, current_time_ist, safe_calculate_math, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault, safe_calculate_math as _safe_math
+from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_ollama_tool_loop, current_time_ist, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault, safe_calculate_math as _safe_math
 
 
 def _env(name: str, default: str = "") -> str:
