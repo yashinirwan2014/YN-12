@@ -14,6 +14,8 @@ from email.message import EmailMessage
 import urllib.parse
 import urllib.request
 
+from gradio_client import Client, handle_file
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -633,19 +635,107 @@ def generate_similar_image(instruction_and_style_prompt: str) -> str:
         return f"Cloudflare image variation failed: {e}"
 
 
-def generate_video(scene_prompt: str) -> str:
-    """Generates a real short MP4 video through Cloudflare's Grok Imagine Video model."""
-    st.session_state.tools_used.append("🎬 YN-12 Motion (Cloudflare Grok Imagine Video)")
+def _latest_video_reference_image() -> bytes | None:
+    """Find the newest uploaded or generated image to animate."""
+    for item in reversed(st.session_state.get("turn_images", [])):
+        if item.get("bytes"):
+            return item["bytes"]
+    for message in reversed(st.session_state.get("messages", [])):
+        for item in reversed(message.get("images", [])):
+            if item.get("bytes"):
+                return item["bytes"]
+    latest = st.session_state.get("latest_image_bytes")
+    return latest if latest else None
+
+
+def _wan22_video(image_bytes: bytes, prompt_text: str) -> bytes:
+    """Call the public Wan 2.2 ZeroGPU Space and return its generated MP4."""
+    space_id = str(st.secrets.get(
+        "hf_video_space", "zerogpu-aoti/wan2-2-fp8da-aoti-faster"
+    )).strip() or "zerogpu-aoti/wan2-2-fp8da-aoti-faster"
+    token = str(st.secrets.get("HF_TOKEN", st.secrets.get("hf_token", ""))).strip()
+    client = Client(space_id, token=token or None, verbose=False)
+
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as image_file:
+        image_file.write(image_bytes)
+        image_path = image_file.name
+
     try:
-        data = _cf_grok_video(scene_prompt)
+        job = client.submit(
+            input_image=handle_file(image_path),
+            prompt=prompt_text[:2000],
+            steps=4,
+            duration_seconds=2.0,
+            guidance_scale=1.0,
+            guidance_scale_2=1.0,
+            seed=42,
+            randomize_seed=True,
+            api_name="/generate_video",
+        )
+        result = job.result()
+    finally:
+        try:
+            os.remove(image_path)
+        except OSError:
+            pass
+
+    video_result = result[0] if isinstance(result, (tuple, list)) else result
+    if isinstance(video_result, dict):
+        video_path = video_result.get("path")
+        video_url = video_result.get("url")
+        if video_path and os.path.isfile(video_path):
+            with open(video_path, "rb") as output_file:
+                video_bytes = output_file.read()
+        elif video_url:
+            with urllib.request.urlopen(video_url, timeout=180) as response:
+                video_bytes = response.read()
+        else:
+            raise RuntimeError(f"Wan 2.2 returned an unrecognized video result: {video_result}")
+    elif isinstance(video_result, str) and os.path.isfile(video_result):
+        with open(video_result, "rb") as output_file:
+            video_bytes = output_file.read()
+    elif isinstance(video_result, str) and video_result.startswith(("http://", "https://")):
+        with urllib.request.urlopen(video_result, timeout=180) as response:
+            video_bytes = response.read()
+    else:
+        raise RuntimeError(f"Wan 2.2 returned an unrecognized video result: {video_result}")
+
+    if not video_bytes:
+        raise RuntimeError("Wan 2.2 returned an empty video.")
+    return video_bytes
+
+
+def generate_video(scene_prompt: str) -> str:
+    """Generate a short MP4 using the free public Wan 2.2 ZeroGPU Space."""
+    st.session_state.tools_used.append("🎬 YN-12 Motion (Hugging Face Wan 2.2 ZeroGPU)")
+    try:
+        reference_image = _latest_video_reference_image()
+        created_frame = False
+        if reference_image is None:
+            frame_prompt = (
+                "Create a polished cinematic opening frame for this short video: "
+                + scene_prompt[:1500]
+                + ". One coherent scene, strong composition, no captions or text."
+            )
+            reference_image = _cf_flux_image(frame_prompt)
+            created_frame = True
+            st.session_state.turn_images.append({
+                "bytes": reference_image,
+                "caption": "Starting frame for Wan 2.2 video",
+                "filename": f"yn12_video_frame_{len(st.session_state.messages)}.png",
+            })
+
+        data = _wan22_video(reference_image, scene_prompt)
         st.session_state.turn_videos.append({
             "bytes": data,
             "caption": scene_prompt[:120],
             "filename": f"yn12_video_{len(st.session_state.messages)}.mp4",
         })
-        return "Cloudflare AI video generated and displayed."
+        if created_frame:
+            return "Video generated with Wan 2.2 using a starting frame created by Cloudflare FLUX."
+        return "Video generated with Wan 2.2 from your reference image."
     except Exception as e:
-        return f"Cloudflare video generation failed: {e}"
+        return f"Hugging Face Wan 2.2 video generation failed: {e}"
 
 def save_memory(fact: str) -> str:
     """Saves an important personal fact, goal, preference, or key takeaway into YN-12's permanent cross-chat memory."""
@@ -743,7 +833,7 @@ def create_agent(past_messages: list | None = None):
         "1. Call save_memory for important facts the user asks you to remember; call search_past_chats for previous-chat questions.\n"
         "2. Transcribe uploaded Math/Physics/Chemistry questions carefully and solve step by step with LaTeX.\n"
         "3. Use generate_similar_image for reference-image remixes and generate_image for new images.\n"
-        "4. Use generate_video for actual motion/video requests. Media tools use Cloudflare Workers AI; paid video generation is opt-in.\n"
+        "4. Use generate_video for actual motion/video requests. Video uses the public Hugging Face Wan 2.2 ZeroGPU Space; when no reference image is available, create a starting frame with Cloudflare FLUX. Paid Cloudflare video is not used.\n"
         "5. Use open_slate for study sheets and export_slate_to_google_docs for Google Docs.\n"
         "6. Use search_web or search_wikipedia for research. Never claim media was created unless the tool succeeds."
     )
@@ -758,14 +848,14 @@ with st.sidebar:
     st.session_state.ollama_url = st.text_input("Ollama URL", value=st.session_state.get("ollama_url", os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")))
     st.session_state.ollama_model = st.text_input("Ollama model", value=st.session_state.get("ollama_model", "qwen3-vl:8b"))
     st.session_state.comfyui_url = st.text_input("ComfyUI URL", value=st.session_state.get("comfyui_url", "http://127.0.0.1:8188"))
-    st.caption("Cloudflare handles image generation. Real video uses Cloudflare Grok Imagine Video and is disabled until you explicitly enable paid video in Secrets.")
+    st.caption("Images use Cloudflare FLUX. Videos use the public Hugging Face Wan 2.2 ZeroGPU Space; a starting image is required.")
     image_flow = st.file_uploader("Local image workflow (ComfyUI API JSON)", type=["json"], key="image_flow_upload")
     video_flow = st.file_uploader("Local video workflow (ComfyUI API JSON)", type=["json"], key="video_flow_upload")
     if image_flow:
         st.session_state.image_workflow_json = image_flow.getvalue()
     if video_flow:
         st.session_state.video_workflow_json = video_flow.getvalue()
-    st.caption("Chat uses Ollama. Image generation uses Cloudflare FLUX; real video uses Cloudflare Grok Imagine Video when paid video is enabled.")
+    st.caption("Chat uses Ollama · Images use Cloudflare FLUX · Videos use Hugging Face Wan 2.2 ZeroGPU.")
     st.divider()
     st.caption(f"👤 Signed in as **{st.session_state.current_user}**")
     if st.button("🚪 Logout", use_container_width=True):
