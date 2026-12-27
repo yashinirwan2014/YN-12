@@ -21,12 +21,17 @@
       <button class="nav-item" data-tool="image"><span>▧</span> Create image</button>
       <button class="nav-item" data-tool="video"><span>▷</span> Create video</button>
       <button class="nav-item" data-tool="files"><span>▤</span> Files & documents</button>
-      <div class="history-heading"><span>RECENTS</span><button class="quiet-button" id="clearHistory">Clear</button></div>
+      <div class="history-heading"><span>RECENTS</span><button class="quiet-button" id="clearHistory">Refresh</button></div>
       <div id="history" class="history-list"><p class="empty-history">Your conversations will appear here.</p></div>
+      <section class="memory-panel">
+        <div class="memory-heading">LONG-TERM MEMORY</div>
+        <div id="memoryList" class="memory-list"><p class="empty-history">Sign in to view memories.</p></div>
+        <form id="memoryForm" class="memory-form"><input id="memoryInput" maxlength="2000" placeholder="Add a memory..." aria-label="Add a memory"><button type="submit" aria-label="Save memory">＋</button></form>
+      </section>
       <div class="sidebar-bottom">
         <div class="user-avatar">Y</div>
-        <div class="user-meta"><strong>YN-12</strong><span>Personal workspace</span></div>
-        <button class="icon-button" aria-label="Settings" title="Settings">⚙</button>
+        <div class="user-meta"><strong id="userName">YN-12</strong><span id="userEmail">Personal workspace</span></div>
+        <button class="icon-button" id="logoutButton" aria-label="Log out" title="Log out">↪</button>
       </div>
     </aside>
     <div class="scrim" id="scrim"></div>
@@ -69,6 +74,27 @@
       </footer>
     </main>
   </div>
+  <section class="auth-gate" id="authGate" hidden>
+    <div class="auth-card">
+      <div class="welcome-mark auth-mark">Y</div>
+      <p class="eyebrow">YOUR PERSONAL AI WORKSPACE</p>
+      <h2>Welcome to YN-12</h2>
+      <p class="auth-copy">Sign in to access your saved chats and memory.</p>
+      <div class="auth-tabs"><button type="button" class="auth-tab selected" data-auth-tab="login">Log in</button><button type="button" class="auth-tab" data-auth-tab="signup">Create account</button></div>
+      <form id="loginForm" class="auth-form">
+        <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+        <button type="submit" class="auth-submit">Log in</button>
+      </form>
+      <form id="signupForm" class="auth-form" hidden>
+        <label>Name<input name="name" autocomplete="name" required maxlength="80"></label>
+        <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+        <label>Password<input name="password" type="password" autocomplete="new-password" minlength="10" required maxlength="256"></label>
+        <button type="submit" class="auth-submit">Create account</button>
+      </form>
+      <p id="authMessage" class="auth-message" role="status"></p>
+    </div>
+  </section>
   <script src="./app.js"></script>
 </body>
 </html>
