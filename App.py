@@ -731,7 +731,7 @@ def create_agent(past_messages: list | None = None):
         "1. Call save_memory for important facts the user asks you to remember; call search_past_chats for previous-chat questions.\n"
         "2. Transcribe uploaded Math/Physics/Chemistry questions carefully and solve step by step with LaTeX.\n"
         "3. Use generate_similar_image for reference-image remixes and generate_image for new images.\n"
-        "4. Use generate_video for actual motion/video requests. Media tools use local ComfyUI workflows only.\n"
+        "4. Use generate_video for actual motion/video requests. Media tools use Cloudflare Workers AI; paid video generation is opt-in.\n"
         "5. Use open_slate for study sheets and export_slate_to_google_docs for Google Docs.\n"
         "6. Use search_web or search_wikipedia for research. Never claim media was created unless the tool succeeds."
     )
@@ -753,7 +753,7 @@ with st.sidebar:
         st.session_state.image_workflow_json = image_flow.getvalue()
     if video_flow:
         st.session_state.video_workflow_json = video_flow.getvalue()
-    st.caption("Local-only model and media inference. No Gemini or hosted image/video API.")
+    st.caption("Chat uses Ollama. Image generation uses Cloudflare FLUX; real video uses Cloudflare Grok Imagine Video when paid video is enabled.")
     st.divider()
     st.caption(f"👤 Signed in as **{st.session_state.current_user}**")
     if st.button("🚪 Logout", use_container_width=True):
@@ -970,8 +970,8 @@ if prompt:
         except Exception as e:
             # Let direct media requests work even when the optional local Ollama server is offline.
             media_text = user_text.strip()
-            wants_video = bool(re.search(r"\\b(video|animation|animate|mp4)\\b", media_text, re.I))
-            wants_image = bool(re.search(r"\\b(image|picture|photo|illustration|wallpaper|artwork)\\b", media_text, re.I))
+            wants_video = bool(re.search(r"\b(video|animation|animate|mp4)\b", media_text, re.I))
+            wants_image = bool(re.search(r"\b(image|picture|photo|illustration|wallpaper|artwork)\b", media_text, re.I))
             if wants_video:
                 reply = generate_video(media_text)
             elif wants_image:
