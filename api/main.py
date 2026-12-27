@@ -4,6 +4,9 @@ import base64
 import datetime
 import json
 import os
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 import re
 import smtplib
 import ssl
@@ -44,6 +47,32 @@ app.add_middleware(
 
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 MAX_CHAT_COUNT = 30
+JOB_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="yn12-job")
+JOBS: dict[str, dict[str, Any]] = {}
+JOBS_LOCK = threading.Lock()
+
+
+def _submit_job(owner: str, function, *args):
+    job_id = uuid.uuid4().hex
+    with JOBS_LOCK:
+        JOBS[job_id] = {"owner": owner, "status": "queued", "result": None, "error": None,
+                        "created": datetime.datetime.now(datetime.timezone.utc).timestamp()}
+    def work():
+        with JOBS_LOCK:
+            JOBS[job_id]["status"] = "running"
+        try:
+            result = function(*args)
+            with JOBS_LOCK:
+                JOBS[job_id]["result"] = result
+                JOBS[job_id]["status"] = "completed"
+        except Exception as error:
+            with JOBS_LOCK:
+                JOBS[job_id]["error"] = str(getattr(error, "detail", error))[:500]
+                JOBS[job_id]["status"] = "failed"
+    JOB_POOL.submit(work)
+    return job_id
+
+
 
 
 class SignupInput(BaseModel):
@@ -360,6 +389,26 @@ def save_chat(chat_id: str, data: SaveChatInput, email: str = Depends(current_em
     return {"ok": True, "id": chat_id, "title": title}
 
 
+@app.post("/api/chat/jobs", status_code=202)
+def create_chat_job(data: ChatInput, email: str = Depends(current_email)):
+    job_id = _submit_job(email, chat, data, email)
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/api/jobs/{job_id}")
+def get_job(job_id: str, email: str = Depends(current_email)):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job or job.get("owner") != email:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        result = {"job_id": job_id, "status": job["status"]}
+        if job["status"] == "completed":
+            result["result"] = job["result"]
+        elif job["status"] == "failed":
+            result["error"] = job["error"]
+        return result
+
+
 @app.post("/api/chat")
 def chat(data: ChatInput, email: str = Depends(current_email)):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", data.chat_id):
@@ -478,6 +527,12 @@ def save_workspace(chat_id: str, data: WorkspaceInput, email: str = Depends(curr
     chat["updated"] = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).strftime("%b %d, %I:%M %p")
     save_root_vault(root)
     return {"ok": True}
+
+
+@app.post("/api/comfyui/jobs", status_code=202)
+def create_comfyui_job(data: ComfyUIInput, email: str = Depends(current_email)):
+    job_id = _submit_job(email, comfyui_run, data, email)
+    return {"job_id": job_id, "status": "queued"}
 
 
 @app.post("/api/comfyui/run")
