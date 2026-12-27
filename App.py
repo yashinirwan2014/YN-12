@@ -15,7 +15,7 @@ import urllib.request
 
 from gradio_client import Client, handle_file
 from security import hash_password, verify_password
-from yn12_core import prepare_uploaded_image, clean_inline_math, render_latex_png, build_pdf_bytes, build_docx_bytes, load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, export_google_doc, cloudflare_flux_image, wan22_image_to_video
+from yn12_core import prepare_uploaded_image, clean_inline_math, render_latex_png, build_pdf_bytes, build_docx_bytes, load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, export_google_doc, cloudflare_flux_image, wan22_image_to_video, run_ollama_tool_loop
 
 import matplotlib
 matplotlib.use("Agg")
@@ -564,37 +564,19 @@ class LocalOllamaChat:
         if images:
             user_message["images"] = images
         self.messages.append(user_message)
-        base = st.session_state.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
+        base = st.session_state.get("ollama_url", "http://127.0.0.1:11434")
         model = st.session_state.get("ollama_model", "qwen3-vl:8b")
         api_key = str(st.secrets.get("OLLAMA_API_KEY", "")).strip()
-        parsed_base = urllib.parse.urlparse(base)
-        if parsed_base.scheme not in ("http", "https") or not parsed_base.netloc:
-            raise ValueError("Enter a valid Ollama URL beginning with http:// or https://.")
-        if api_key and parsed_base.scheme != "https" and parsed_base.hostname not in ("localhost", "127.0.0.1"):
-            raise ValueError("Use an HTTPS Ollama endpoint when OLLAMA_API_KEY is configured.")
-        for _ in range(8):
-            payload = {"model": model, "messages": self.messages, "tools": self.tools, "stream": False, "options": {"temperature": 0.6}}
-            headers = {"Content-Type": "application/json"}
-            if api_key:
-                headers["Authorization"] = f"Bearer {api_key}"
-            request = urllib.request.Request(f"{base}/api/chat", data=json.dumps(payload).encode("utf-8"), headers=headers)
-            with urllib.request.urlopen(request, timeout=600) as response:
-                result = json.loads(response.read().decode("utf-8"))
-            message = result.get("message", {})
-            self.messages.append(message)
-            calls = message.get("tool_calls", [])
-            if not calls:
-                return type("LocalResponse", (), {"text": message.get("content", "")})()
-            for call in calls:
-                function = call.get("function", {})
-                name, args = function.get("name", ""), function.get("arguments", {}) or {}
-                target = self.tool_functions.get(name)
-                try:
-                    output = str(target(**args)) if target else f"Tool not found: {name}"
-                except Exception as error:
-                    output = f"Tool error: {error}"
-                self.messages.append({"role": "tool", "tool_name": name, "content": output})
-        raise RuntimeError("Local model exceeded the tool-call limit for one turn.")
+
+        def execute_tool(name, args):
+            target = self.tool_functions.get(name)
+            return target(**args) if target else f"Tool not found: {name}"
+
+        self.messages, message = run_ollama_tool_loop(
+            self.messages, model, base, api_key, self.tools, execute_tool
+        )
+        return type("LocalResponse", (), {"text": message.get("content", "")})()
+
 
 def create_agent(past_messages: list | None = None):
     memories = st.session_state.vault.get("memories", [])
