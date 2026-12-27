@@ -95,3 +95,21 @@ Local inference has no per-generation API bill or provider quota, but it is **no
 For local-only model and media inference, run Streamlit on the same computer as Ollama and ComfyUI (or configure private-network addresses). A hosted Streamlit deployment cannot reach your personal computer's `127.0.0.1`.
 
 Google Drive vault sync and Google Docs export remain optional integrations using the existing Apps Script settings. Web search still needs an internet connection.
+
+
+## Cloudflare image and video generation
+
+Add these values in Streamlit Community Cloud → App → Settings → Secrets:
+
+```toml
+CF_ACCOUNT_ID = "your-cloudflare-account-id"
+CF_API_TOKEN = "your-cloudflare-api-token"
+```
+
+The token must be allowed to run Workers AI models. Keep it private and never commit it to GitHub.
+
+- Image generation uses Cloudflare Workers AI `@cf/black-forest-labs/flux-1-schnell`.
+- Real MP4 video generation uses Cloudflare's `xai/grok-imagine-video` model. It is deliberately disabled by default to prevent unexpected charges.
+- To enable real video after reviewing Cloudflare's current pricing, add `CF_ENABLE_PAID_VIDEO = true` to Secrets. The current app requests a 5-second 480p video. Cloudflare lists this model at US$0.05 per second at the default/480p setting, so a 5-second request is approximately US$0.25 before any applicable taxes or account terms.
+- Cloudflare video availability and account limits depend on the Cloudflare account. If billing/credits or model access are unavailable, generation will return an error.
+- Ollama is still used for the chat model. The app can directly handle clear image/video prompts through Cloudflare when Ollama is unreachable, but general AI chat still requires a reachable Ollama server.
