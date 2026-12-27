@@ -372,12 +372,15 @@ class YN12Agent:
                 scan = ImageOps.autocontrast(scan, cutoff=1)
                 scan = ImageEnhance.Contrast(scan).enhance(1.25)
                 scan = scan.filter(ImageFilter.UnsharpMask(radius=1.5, percent=135, threshold=3))
-                encoded = base64.b64encode(scan.tobytes() if False else self._png_bytes(scan)).decode()
+                encoded = base64.b64encode(self._png_bytes(scan)).decode()
                 images.append(encoded)
                 self._pending_user_images.append({"b64": base64.b64encode(original.getvalue()).decode(), "caption": name, "filename": name, "mime": "image/png"})
             elif mime == "application/pdf" or name.lower().endswith(".pdf"):
-                text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
-                user_content += f"\n\n[Extracted PDF: {name}]\n{text[:50000]}"
+                try:
+                    text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
+                    user_content += f"\n\n[Extracted PDF: {name}]\n{text[:50000]}"
+                except Exception as error:
+                    user_content += f"\n\n[Could not extract PDF '{name}': {str(error)[:250]}]"
             elif mime.startswith("text/") or name.lower().endswith((".txt", ".md", ".py", ".json", ".csv", ".html", ".css", ".js")):
                 user_content += f"\n\n[Uploaded file: {name}]\n{raw.decode('utf-8', errors='replace')[:20000]}"
             else:
