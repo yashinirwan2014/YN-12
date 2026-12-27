@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import datetime
 import json
 import os
 import re
@@ -50,6 +52,12 @@ class SignupInput(BaseModel):
 class LoginInput(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
+
+
+class SaveChatInput(BaseModel):
+    messages: list[dict[str, Any]] = Field(min_length=1, max_length=100)
+    slate_title: str = Field(default="Untitled Document", max_length=200)
+    slate_content: str = Field(default="", max_length=200000)
 
 
 def _required_env(name: str) -> str:
@@ -244,6 +252,64 @@ def delete_memory(data: dict[str, str], email: str = Depends(current_email)):
     vault["memories"] = [item for item in vault["memories"] if item != fact]
     save_root_vault(root)
     return {"memories": vault["memories"]}
+
+
+@app.post("/api/chats/{chat_id}")
+def save_chat(chat_id: str, data: SaveChatInput, email: str = Depends(current_email)):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", chat_id):
+        raise HTTPException(status_code=400, detail="Invalid chat identifier.")
+    cleaned = []
+    for message in data.messages:
+        role = message.get("role")
+        if role not in ("user", "assistant"):
+            raise HTTPException(status_code=400, detail="Chat messages must have user or assistant roles.")
+        content = str(message.get("content", ""))
+        if len(content) > 20000:
+            raise HTTPException(status_code=413, detail="A chat message is too large.")
+        images, videos = [], []
+        for media, destination, max_bytes in (
+            (message.get("images", []), images, 4 * 1024 * 1024),
+            (message.get("videos", []), videos, 8 * 1024 * 1024),
+        ):
+            if not isinstance(media, list) or len(media) > 8:
+                raise HTTPException(status_code=400, detail="Invalid chat attachment list.")
+            for item in media:
+                encoded = item.get("b64", "") if isinstance(item, dict) else ""
+                try:
+                    raw = base64.b64decode(encoded, validate=True)
+                except Exception as error:
+                    raise HTTPException(status_code=400, detail="A chat attachment is invalid.") from error
+                if len(raw) > max_bytes:
+                    raise HTTPException(status_code=413, detail="A chat attachment exceeds the storage limit.")
+                destination.append({
+                    "b64": encoded,
+                    "caption": str(item.get("caption", ""))[:300],
+                    "filename": str(item.get("filename", "attachment"))[:160],
+                })
+        cleaned.append({
+            "role": role,
+            "content": content,
+            "tools": [str(tool)[:120] for tool in message.get("tools", [])[:20]],
+            "images": images,
+            "videos": videos,
+        })
+
+    first_user = next((m["content"] for m in cleaned if m["role"] == "user" and m["content"]), "Saved Chat")
+    title = re.sub(r"\\s+", " ", first_user).strip()[:42]
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    vault["chats"][chat_id] = {
+        "title": title,
+        "updated": now.strftime("%b %d, %I:%M %p"),
+        "messages": cleaned,
+        "slate_title": data.slate_title,
+        "slate_content": data.slate_content,
+    }
+    while len(vault["chats"]) > MAX_CHAT_COUNT:
+        del vault["chats"][next(iter(vault["chats"]))]
+    save_root_vault(root)
+    return {"ok": True, "id": chat_id, "title": title}
 
 
 @app.get("/api/chats/{chat_id}")
