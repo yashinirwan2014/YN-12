@@ -533,6 +533,35 @@ async function runComfyWorkflow() {
   finally { button.disabled = false; }
 }
 
+async function loadDiagnostics() {
+  if (!authenticated) return;
+  const panel = $("diagnosticsPanel");
+  panel.hidden = false;
+  panel.textContent = "Checking configured services...";
+  try {
+    const data = await api("/api/diagnostics");
+    const rows = [
+      ["Google Drive vault", data.vault.configured ? "Configured" : "Missing server settings"],
+      ["Ollama", data.ollama.reachable ? "Connected · " + (data.ollama.models.join(", ") || "no models listed") : data.ollama.detail],
+      ["Cloudflare FLUX", data.image_generation.configured ? "Configured" : "Not configured"],
+      ["Hugging Face Wan 2.2", "Public Space · free daily quota applies"],
+      ["ComfyUI", data.comfyui.configured ? "Configured" : "Not configured"],
+      ["Signup email", data.smtp.configured ? "Configured" : "Not configured"]
+    ];
+    panel.replaceChildren();
+    rows.forEach(([name, value]) => {
+      const row = document.createElement("div");
+      row.className = "diagnostic-row";
+      const label = document.createElement("strong");
+      label.textContent = name;
+      const detail = document.createElement("span");
+      detail.textContent = value;
+      row.append(label, detail);
+      panel.append(row);
+    });
+  } catch (error) { panel.textContent = error.message; }
+}
+
 async function initialize() {
   try {
     await api("/api/health");
@@ -546,6 +575,7 @@ async function initialize() {
       $("connectionNote").textContent = "Signed in · account and vault connected.";
       showAuth(false);
       await loadVault();
+      await loadDiagnostics();
     } catch (error) {
       showAuth(true);
       $("connectionNote").textContent = error.message;
@@ -568,6 +598,7 @@ $("loginForm").addEventListener("submit", async (event) => {
     $("userEmail").textContent = user.email || "";
     showAuth(false);
     await loadVault();
+    await loadDiagnostics();
     $("connectionNote").textContent = "Signed in · account and vault connected.";
   } catch (error) { $("authMessage").textContent = error.message; }
 });
@@ -584,6 +615,7 @@ $("signupForm").addEventListener("submit", async (event) => {
     showAuth(false);
     $("connectionNote").textContent = user.welcome_email_sent ? "Account created · welcome email sent." : "Account created · welcome email could not be sent; check server SMTP settings.";
     await loadVault();
+    await loadDiagnostics();
   } catch (error) { $("authMessage").textContent = error.message; }
 });
 
@@ -645,6 +677,7 @@ $("exportPdf").onclick = () => exportSlate("pdf");
 $("exportDocx").onclick = () => exportSlate("docx");
 $("exportGoogle").onclick = () => exportSlate("google");
 $("runWorkflow").onclick = runComfyWorkflow;
+$("diagnosticsButton").onclick = loadDiagnostics;
 
 function closeMenu() {
   $("sidebar").classList.remove("open");
