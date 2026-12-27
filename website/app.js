@@ -25,7 +25,7 @@ async function api(path, options = {}) {
 }
 
 async function runJob(path, payload) {
-  const queued = await api(path, {method:"POST", body:JSON.stringify(payload)});
+  const queued = await api(path, payload);
   const started = Date.now();
   while (Date.now() - started < 30 * 60 * 1000) {
     await new Promise((resolve) => setTimeout(resolve, 1800));
