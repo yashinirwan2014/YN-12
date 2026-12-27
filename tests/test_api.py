@@ -316,11 +316,17 @@ class WebsiteAuthApiTests(unittest.TestCase):
             "password": hashlib.sha256(b"old-password").hexdigest(),
             "vault": {"memories": [], "chats": {}},
         }
-        response = self.client.post("/api/auth/login", json={
-            "email": "legacy@example.com",
-            "password": "old-password",
-        })
+        issued = []
+        with patch.object(main, "send_login_otp", side_effect=lambda name, email, config, code: (issued.append(code) or True, "sent")):
+            response = self.client.post("/api/auth/login", json={
+                "email": "legacy@example.com",
+                "password": "old-password",
+            })
+            verified = self.client.post("/api/auth/verify-otp", json={
+                "challenge_id": response.json()["challenge_id"], "code": issued[0],
+            })
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(verified.status_code, 200)
         self.assertTrue(self.root["users"]["legacy@example.com"]["password"].startswith("pbkdf2_sha256$"))
 
 
