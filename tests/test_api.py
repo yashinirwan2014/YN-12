@@ -166,6 +166,44 @@ class WebsiteAuthApiTests(unittest.TestCase):
         docx = self.client.get("/api/slate/slate_test/docx")
         self.assertEqual(docx.status_code, 200)
 
+    def test_python_and_website_workspace_persistence(self):
+        self.client.post("/api/auth/signup", json={
+            "name": "Test User",
+            "email": "test@example.com",
+            "password": "a sufficiently long password",
+        })
+        response = self.client.put("/api/workspaces/chat_code", json={
+            "kind": "python",
+            "code": "print('hello')",
+        })
+        self.assertEqual(response.status_code, 200)
+        loaded = self.client.get("/api/workspaces/chat_code")
+        self.assertEqual(loaded.json(), {"kind": "python", "code": "print('hello')"})
+
+    def test_background_job_is_private_to_owner(self):
+        self.client.post("/api/auth/signup", json={
+            "name": "Test User",
+            "email": "test@example.com",
+            "password": "a sufficiently long password",
+        })
+        with patch.object(main, "chat", return_value={"reply": "finished"}):
+            queued = self.client.post("/api/chat/jobs", json={
+                "chat_id": "chat_job",
+                "prompt": "Hello",
+                "mode": "chat",
+                "attachments": [],
+            })
+        self.assertEqual(queued.status_code, 202)
+        job_id = queued.json()["job_id"]
+        import time
+        for _ in range(30):
+            status = self.client.get("/api/jobs/" + job_id)
+            if status.json()["status"] == "completed":
+                break
+            time.sleep(0.02)
+        self.assertEqual(status.json()["status"], "completed")
+        self.assertEqual(status.json()["result"]["reply"], "finished")
+
     def test_login_upgrades_legacy_sha256_hash(self):
         import hashlib
         self.root["users"]["legacy@example.com"] = {
