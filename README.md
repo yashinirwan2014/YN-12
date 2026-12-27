@@ -60,6 +60,25 @@ streamlit run App.py
 
 Keep Ollama and ComfyUI running while using YN-12. If they run on another computer on your private network, change the Ollama and ComfyUI URLs in the sidebar to that computer's reachable local addresses.
 
+## Account creation confirmation emails
+
+YN-12 can send a confirmation/welcome email after a new account is created. Email delivery uses SMTP, so no email API subscription is required, but you must configure an SMTP mailbox that you are allowed to use.
+
+For Streamlit Community Cloud, open your app's **Settings → Secrets** and add the following (replace the example values; never commit real credentials to GitHub):
+
+```toml
+SMTP_HOST = "smtp.gmail.com"
+SMTP_PORT = 465
+SMTP_USERNAME = "your-sending-address@gmail.com"
+SMTP_PASSWORD = "your-16-character-app-password"
+SMTP_FROM_EMAIL = "your-sending-address@gmail.com"
+SMTP_FROM_NAME = "YN-12"
+```
+
+For Gmail, use a Google **App Password** for the sending account (not your normal Google password); App Passwords require 2-Step Verification and may not be available for every account. For another email provider, use its SMTP host, port and credentials. Port 465 uses SMTP over SSL; other configured ports use STARTTLS.
+
+After saving Secrets, reboot the Streamlit app and create a test account using an email address you control. If SMTP is not configured or delivery fails, the account is still created and the app displays a warning; the user can still sign in. This is a welcome/confirmation email, not an email-address verification system.
+
 ## What stays in YN-12
 
 - Local text and vision chat with Ollama
