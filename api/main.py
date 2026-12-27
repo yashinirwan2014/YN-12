@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from security import hash_password, verify_password
-from yn12_core import load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, send_login_notification, export_google_doc
+from yn12_core import load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, send_login_notification, send_login_otp, export_google_doc
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBSITE_DIR = os.path.join(APP_DIR, "website")
@@ -52,7 +52,7 @@ EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 MAX_CHAT_COUNT = 30
 JOB_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="yn12-job")
 JOBS: dict[str, dict[str, Any]] = {}
-JOBS_LOCK = threading.Lock()
+JOBS_LOCK = threading.Lock()\nLOGIN_OTP_CHALLENGES: dict[str, dict[str, Any]] = {}\nLOGIN_OTP_REQUESTS: dict[str, list[float]] = {}\nLOGIN_OTP_LOCK = threading.Lock()\nLOGIN_OTP_PEPPER = secrets.token_bytes(32)
 
 
 def _submit_job(owner: str, function, *args):
@@ -100,7 +100,7 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
-class SaveChatInput(BaseModel):
+class VerifyLoginOtpInput(BaseModel):\n    challenge_id: str = Field(min_length=32, max_length=64)\n    code: str = Field(min_length=6, max_length=6, pattern="^[0-9]{6}$")\n\n\nclass SaveChatInput(BaseModel):
     messages: list[dict[str, Any]] = Field(min_length=1, max_length=100)
     slate_title: str = Field(default="Untitled Document", max_length=200)
     slate_content: str = Field(default="", max_length=200000)
@@ -258,14 +258,60 @@ def login(data: LoginInput, request: Request):
     valid, upgrade = verify_password(data.password, user.get("password", "") if isinstance(user, dict) else "")
     if not valid:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+    if not all(_env(key) for key in ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL")):
+        raise HTTPException(status_code=503, detail="Email OTP is not configured. Please contact the YN-12 administrator.")
+    now = time.time()
+    with LOGIN_OTP_LOCK:
+        for old_id, old in list(LOGIN_OTP_CHALLENGES.items()):
+            if old["expires"] < now or old.get("attempts", 0) >= 5:
+                LOGIN_OTP_CHALLENGES.pop(old_id, None)
+        requests = [stamp for stamp in LOGIN_OTP_REQUESTS.get(email, []) if now - stamp < 600]
+        if len(requests) >= 3:
+            raise HTTPException(status_code=429, detail="Too many login code requests. Please wait 10 minutes.")
+        LOGIN_OTP_REQUESTS[email] = requests + [now]
+    code = f"{secrets.randbelow(1000000):06d}"
+    challenge_id = uuid.uuid4().hex
+    sent, detail = send_login_otp(user.get("name", email), email, dict(os.environ), code)
+    if not sent:
+        raise HTTPException(status_code=503, detail="Could not send your login code. Check the email service settings and try again.")
     if upgrade:
         user["password"] = hash_password(data.password)
         save_root_vault(root)
+    digest = hashlib.sha256(LOGIN_OTP_PEPPER + challenge_id.encode() + code.encode()).hexdigest()
+    with LOGIN_OTP_LOCK:
+        LOGIN_OTP_CHALLENGES[challenge_id] = {
+            "email": email, "name": user.get("name", email), "digest": digest,
+            "expires": now + 300, "attempts": 0,
+        }
     request.session.clear()
-    request.session["email"] = email
-    request.session["name"] = user.get("name", email)
-    login_email_sent = _send_login_email(user.get("name", email), email)
-    return {"ok": True, "email": email, "name": user.get("name", email), "login_email_sent": login_email_sent}
+    return {"ok": True, "otp_required": True, "challenge_id": challenge_id, "email_hint": email[:2] + "***" + email[email.find("@"):], "expires_in": 300}
+
+
+@app.post("/api/auth/verify-otp")
+def verify_login_otp(data: VerifyLoginOtpInput, request: Request):
+    now = time.time()
+    with LOGIN_OTP_LOCK:
+        challenge = LOGIN_OTP_CHALLENGES.get(data.challenge_id)
+        if not challenge or challenge["expires"] < now:
+            LOGIN_OTP_CHALLENGES.pop(data.challenge_id, None)
+            raise HTTPException(status_code=400, detail="That code has expired. Please log in again to request a new one.")
+        if challenge["attempts"] >= 5:
+            LOGIN_OTP_CHALLENGES.pop(data.challenge_id, None)
+            raise HTTPException(status_code=429, detail="Too many incorrect codes. Please log in again.")
+        digest = hashlib.sha256(LOGIN_OTP_PEPPER + data.challenge_id.encode() + data.code.encode()).hexdigest()
+        if not hmac.compare_digest(digest, challenge["digest"]):
+            challenge["attempts"] += 1
+            remaining = 5 - challenge["attempts"]
+            if remaining <= 0:
+                LOGIN_OTP_CHALLENGES.pop(data.challenge_id, None)
+                raise HTTPException(status_code=429, detail="Too many incorrect codes. Please log in again.")
+            raise HTTPException(status_code=400, detail=f"Incorrect code. {remaining} attempts remaining.")
+        LOGIN_OTP_CHALLENGES.pop(data.challenge_id, None)
+    request.session.clear()
+    request.session["email"] = challenge["email"]
+    request.session["name"] = challenge["name"]
+    login_email_sent = _send_login_email(challenge["name"], challenge["email"])
+    return {"ok": True, "email": challenge["email"], "name": challenge["name"], "login_email_sent": login_email_sent}
 
 
 @app.post("/api/auth/logout")
