@@ -34,3 +34,30 @@
 .auth-message{min-height:18px;color:#d2c4ff;text-align:center;font-size:11px;margin:12px 0 0}
 .chat-attachment{display:block;max-width:min(100%,480px);max-height:360px;object-fit:contain;border-radius:12px;margin-top:10px;background:#111}
 @media(max-width:720px){.memory-panel{margin-top:14px}.auth-card{padding:24px 20px}.auth-card h2{font-size:25px}}
+
+.workspace-panel{width:min(100%,1050px);margin:20px auto 28px;padding:20px;background:#17171e;border:1px solid #34323d;border-radius:16px;color:#e9e7ef}
+.workspace-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.workspace-heading h2{font:700 20px Manrope;margin:0}
+.workspace-tag{border:1px solid #494354;border-radius:20px;padding:5px 9px;color:#c7b7ff;font-size:9px;letter-spacing:1px}
+.workspace-help{font-size:12px;line-height:1.6;color:#a6a3b0;margin:8px 0 14px}
+.code-editor,.slate-editor{display:block;width:100%;min-height:280px;resize:vertical;background:#101015;color:#e8e5f0;border:1px solid #383642;border-radius:10px;padding:14px;font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:4;outline:none}
+.code-editor:focus,.slate-editor:focus{border-color:#8d7ac7}
+.workspace-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.workspace-action{border:1px solid #45414f;background:#222129;color:#ddd9e7;border-radius:8px;padding:9px 13px;font:600 11px 'DM Sans';cursor:pointer}
+.workspace-action:hover{border-color:#9381c8}
+.workspace-action.primary{background:#b8a5ff;border-color:#b8a5ff;color:#211a35}
+.workspace-action:disabled{opacity:.55;cursor:wait}
+.workspace-output-wrap,.site-preview-wrap{margin-top:14px;border:1px solid #35333f;border-radius:10px;overflow:hidden}
+.output-heading{padding:9px 12px;background:#22212a;color:#a9a4b7;font-size:9px;letter-spacing:1.2px;font-weight:700}
+.code-output{min-height:70px;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:13px;margin:0;background:#101015;color:#d5d0df;font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.site-preview-wrap iframe{display:block;width:100%;height:520px;border:0;background:white}
+.slate-label{display:flex;flex-direction:column;gap:7px;margin:12px 0;color:#bbb7c6;font-size:11px}
+.slate-label input,.slate-label select,.slate-label textarea{width:100%;background:#101015;border:1px solid #383642;border-radius:8px;padding:10px;color:#eee;font:12px 'DM Sans'}
+.slate-editor{min-height:360px}
+.comfy-output{margin-top:14px;color:#c8c3d3;font-size:12px;overflow-wrap:anywhere}
+.comfy-output img,.comfy-output video{display:block;max-width:100%;max-height:420px;margin-top:12px;border-radius:10px}
+.file-chip{display:inline-block;background:#292633;color:#d3c8f5;border:1px solid #494255;border-radius:7px;padding:5px 8px;margin:3px;font-size:10px}
+.message-content{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+.message-content .chat-attachment{display:block}
+.message-content a{color:#c8b7ff}
+@media(max-width:720px){.workspace-panel{padding:14px;margin:12px auto}.workspace-heading h2{font-size:17px}.site-preview-wrap iframe{height:420px}.code-editor{min-height:220px}.composer-tools{flex-wrap:wrap}.tool-chip{padding:5px 7px}}
