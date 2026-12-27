@@ -61,3 +61,7 @@
 .message-content .chat-attachment{display:block}
 .message-content a{color:#c8b7ff}
 @media(max-width:720px){.workspace-panel{padding:14px;margin:12px auto}.workspace-heading h2{font-size:17px}.site-preview-wrap iframe{height:420px}.code-editor{min-height:220px}.composer-tools{flex-wrap:wrap}.tool-chip{padding:5px 7px}}
+
+.chat-code{max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#111116;border:1px solid #37343f;border-radius:9px;padding:12px;color:#e1d9ff;font:11px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.media-download{display:inline-block;margin:6px 8px 8px 0;color:#c7b7ff;font-size:11px;text-decoration:none}
+.media-download:hover{text-decoration:underline}
