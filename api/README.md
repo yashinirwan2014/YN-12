@@ -1,54 +1,79 @@
 # YN-12 API
 
-This is the server-side API for the separate YN-12 website. It serves the static website from the same origin and keeps account credentials and provider secrets on the server.
+FastAPI backend for the separate YN-12 website. The website is served from the same origin, so account sessions use an HttpOnly cookie and provider credentials stay on the server.
 
-The existing Streamlit app remains independent and unchanged.
+The Streamlit app is still a separate application. Its source and deployment secrets have not been changed.
 
 ## Run locally
 
 ```bash
 python -m pip install -r api/requirements.txt
-uvicorn api.main:app --reload
+uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-The health check is available at `/api/health`. The website is served at `/`.
+Open `http://localhost:8000`. Health check: `/api/health`.
 
 ## Server environment
 
-Required for account and vault operations:
+Required for accounts and the existing Google Drive vault:
 
-- `APPS_SCRIPT_URL` — the existing Google Apps Script web-app URL.
-- `DRIVE_SECRET` — the existing Drive vault secret.
-- `YN12_SESSION_SECRET` — a random secret of at least 32 characters in production.
+- `APPS_SCRIPT_URL`
+- `DRIVE_SECRET`
+- `YN12_SESSION_SECRET` — at least 32 random characters in production.
 - `YN12_ENV=production` — enables secure-only session cookies and production startup checks.
 
-Optional signup email settings:
+Required for AI chat:
 
-- `SMTP_HOST`
-- `SMTP_PORT`
+- `OLLAMA_BASE_URL` — a reachable Ollama-compatible HTTPS endpoint when accessed remotely.
+- `OLLAMA_MODEL` — defaults to `qwen3-vl:8b`.
+- `OLLAMA_API_KEY` — optional bearer token.
+
+Image generation:
+
+- `CF_ACCOUNT_ID`
+- `CF_API_TOKEN`
+
+Video generation:
+
+- `HF_TOKEN` — optional for the public Space.
+- `HF_VIDEO_SPACE` — defaults to `zerogpu-aoti/wan2-2-fp8da-aoti-faster`.
+
+Signup email:
+
+- `SMTP_HOST` (defaults to `smtp.gmail.com`)
+- `SMTP_PORT` (defaults to `465`)
 - `SMTP_USERNAME`
 - `SMTP_PASSWORD`
 - `SMTP_FROM_EMAIL`
-- `SMTP_FROM_NAME`
+- `SMTP_FROM_NAME` (defaults to `YN-12`)
 
-Use the same existing vault and SMTP values that the Streamlit deployment already uses, entered as private server environment variables. Do not commit them or put them in website JavaScript/HTML.
+Optional ComfyUI:
 
-## Current API scope
+- `COMFYUI_BASE_URL` — configured on the server, never supplied by the browser. Remote connections must use HTTPS.
 
-Implemented:
-- Health check.
-- Account signup/login/logout and current-user lookup.
-- Shared PBKDF2 password verification and legacy SHA-256 hash upgrade.
-- Google Drive vault load/save adapter.
-- Per-user memory list/add/delete.
-- Per-user saved chat list/load/save/delete, including supported image/video attachment records and Slate content.
+Copy the corresponding private values from the existing Streamlit deployment into the API service's private environment settings. Do not paste secrets into chat, commit them, or put them in website files. A Render service cannot use `127.0.0.1` to reach Ollama or ComfyUI running on your personal device.
 
-Still to implement before website parity:
-- Ollama chat and tool execution.
-- File upload processing.
-- Image/video generation and ComfyUI workflows.
-- Past-chat search.
-- Slate rendering and PDF/DOCX/Google Docs export.
-- Website login/account screens and wiring all frontend controls to the API.
+## Website features
 
-The API deliberately fails closed when the Drive vault is not configured or unavailable. It does not silently create an empty replacement vault.
+- Account signup, login, logout and welcome email.
+- Shared Google Drive account vault, saved chats and long-term memories.
+- Ollama chat with time, calculator, Wikipedia, web search, memory, past-chat, Slate, image and video tools.
+- Image, PDF, text, Markdown, JSON and Python file processing.
+- Cloudflare FLUX images and Hugging Face Wan 2.2 image-to-video.
+- Optional ComfyUI API workflows.
+- Slate Markdown/LaTeX editing, PDF and DOCX export, and Google Docs export.
+- Python workspace: generated or edited code runs in a browser-only Pyodide WebAssembly iframe with a time limit; it is not executed on the API server.
+- Website builder: generated HTML can be edited and previewed in a sandboxed iframe, then downloaded.
+
+Long-running AI and ComfyUI work uses short-lived in-process background jobs so the browser can poll rather than hold one request open. Jobs are lost if the web process restarts; retry the task if that happens. The Google Drive vault remains the persistent source for account data.
+
+## Tests
+
+```bash
+python -m pip install -r api/requirements.txt
+python -m py_compile App.py security.py api/*.py
+python -m unittest discover -s tests -v
+node --check website/app.js
+```
+
+The API fails closed when the Google Drive vault is missing or unavailable. It does not silently create a replacement vault.
