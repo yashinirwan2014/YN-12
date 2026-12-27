@@ -671,21 +671,58 @@ async function initialize() {
   }
 }
 
+let pendingLoginChallenge = "";
+
 $("loginForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
-  $("authMessage").textContent = "Signing in...";
+  $("authMessage").textContent = "Checking credentials and sending your email code...";
+  const submit = $("loginForm").querySelector('button[type="submit"]');
+  submit.disabled = true;
   try {
-    const user = await api("/api/auth/login", {method:"POST", body:JSON.stringify({email:form.get("email"), password:form.get("password")})});
+    const result = await api("/api/auth/login", {method:"POST", body:JSON.stringify({email:form.get("email"), password:form.get("password")})});
+    pendingLoginChallenge = result.challenge_id;
+    $("loginForm").hidden = true;
+    $("signupForm").hidden = true;
+    $("otpForm").hidden = false;
+    $("authTabs").hidden = true;
+    $("otpEmailHint").textContent = "We sent a 6-digit code to " + result.email_hint + ". It expires in 5 minutes.";
+    $("authMessage").textContent = "Check your inbox for the verification code.";
+    $("otpCode").focus();
+  } catch (error) { $("authMessage").textContent = error.message; }
+  finally { submit.disabled = false; }
+});
+
+$("otpForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const code = $("otpCode").value.trim();
+  const submit = $("otpForm").querySelector('button[type="submit"]');
+  submit.disabled = true;
+  $("authMessage").textContent = "Verifying your code...";
+  try {
+    const user = await api("/api/auth/verify-otp", {method:"POST", body:JSON.stringify({challenge_id:pendingLoginChallenge, code})});
+    pendingLoginChallenge = "";
     authenticated = true;
     $("userName").textContent = user.name || "YN-12";
     $("userEmail").textContent = user.email || "";
+    $("otpForm").hidden = true;
+    $("authTabs").hidden = false;
+    $("otpCode").value = "";
     showAuth(false);
     await loadVault();
     await loadDiagnostics();
-    $("connectionNote").textContent = "Signed in · account and vault connected.";
+    $("connectionNote").textContent = "Email verified · signed in · account and vault connected.";
   } catch (error) { $("authMessage").textContent = error.message; }
+  finally { submit.disabled = false; }
 });
+
+$("backToLogin").onclick = () => {
+  pendingLoginChallenge = "";
+  $("otpForm").hidden = true;
+  $("otpCode").value = "";
+  $("authTabs").hidden = false;
+  setAuthTab("login");
+};
 
 $("signupForm").addEventListener("submit", async (event) => {
   event.preventDefault();
