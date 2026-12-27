@@ -202,26 +202,16 @@ def health():
 @app.get("/api/diagnostics")
 def diagnostics(email: str = Depends(current_email)):
     vault_configured = bool(_env("APPS_SCRIPT_URL") and _env("DRIVE_SECRET"))
-    ollama_url = _env("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-    parsed = urllib.parse.urlparse(ollama_url)
-    ollama = {"configured": bool(_env("OLLAMA_BASE_URL")), "reachable": False, "models": [], "detail": "Ollama endpoint is not configured."}
-    if parsed.scheme in ("http", "https") and parsed.netloc:
-        headers = {}
-        api_key = _env("OLLAMA_API_KEY")
-        if api_key and (parsed.scheme == "https" or parsed.hostname in ("localhost", "127.0.0.1")):
-            headers["Authorization"] = f"Bearer {api_key}"
-        try:
-            request = urllib.request.Request(ollama_url + "/api/tags", headers=headers)
-            with urllib.request.urlopen(request, timeout=5) as response:
-                data = json.loads(response.read().decode())
-            ollama["reachable"] = True
-            ollama["models"] = [item.get("name", "") for item in data.get("models", []) if item.get("name")][:20]
-            ollama["detail"] = "Connected" if ollama["models"] else "Endpoint reachable; no models were listed."
-        except Exception:
-            ollama["detail"] = "Endpoint unavailable. Check OLLAMA_BASE_URL and its network access."
+    chat_configured = bool(_env("CF_ACCOUNT_ID") and _env("CF_API_TOKEN"))
+    chat_generation = {
+        "configured": chat_configured,
+        "provider": "Cloudflare Workers AI",
+        "model": _env("CF_CHAT_MODEL", "@cf/google/gemma-4-26b-a4b-it"),
+        "detail": "Configured" if chat_configured else "Add CF_ACCOUNT_ID and CF_API_TOKEN.",
+    }
     return {
         "vault": {"configured": vault_configured},
-        "ollama": ollama,
+        "chat_generation": chat_generation,
         "image_generation": {"configured": bool(_env("CF_ACCOUNT_ID") and _env("CF_API_TOKEN"))},
         "video_generation": {"configured": True, "provider": "Hugging Face Wan 2.2 ZeroGPU"},
         "comfyui": {"configured": bool(_env("COMFYUI_BASE_URL"))},
