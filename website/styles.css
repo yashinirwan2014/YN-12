@@ -94,3 +94,6 @@
 .topbar-logout:hover{background:#39304b;border-color:#8c78c2;color:#fff}
 .topbar-logout:disabled{opacity:.55;cursor:wait}
 @media(max-width:420px){.preview-pill{display:none}.topbar-logout{padding:7px 10px}}
+
+.auth-back{border:1px solid #45414f;border-radius:10px;background:#222129;color:#d8d3e2;padding:10px;font:600 12px 'DM Sans';cursor:pointer}
+.auth-back:hover{border-color:#9381c8;color:#fff}
