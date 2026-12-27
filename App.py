@@ -7,7 +7,10 @@ import time
 import json
 import os
 import re
+import smtplib
+import ssl
 import tempfile
+from email.message import EmailMessage
 import urllib.parse
 import urllib.request
 
@@ -26,6 +29,53 @@ st.set_page_config(page_title="YN-12", page_icon="⚡", layout="wide")
 # YN-12 uses local Ollama inference; no hosted model API key is required.
 def ist_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
+
+# ==========================================
+# SIGN-UP EMAIL
+# ==========================================
+def send_signup_email(name: str, recipient: str) -> tuple[bool, str]:
+    """Send a welcome/confirmation email after an account is created."""
+    required = ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL")
+    missing = [key for key in required if not st.secrets.get(key, "")]
+    if missing:
+        return False, "Email sending is not configured. Add the SMTP settings in Streamlit Secrets."
+
+    host = st.secrets.get("SMTP_HOST", "smtp.gmail.com")
+    port = int(st.secrets.get("SMTP_PORT", 465))
+    username = st.secrets.get("SMTP_USERNAME", "")
+    password = st.secrets.get("SMTP_PASSWORD", "")
+    sender = st.secrets.get("SMTP_FROM_EMAIL", username)
+    sender_name = st.secrets.get("SMTP_FROM_NAME", "YN-12")
+
+    message = EmailMessage()
+    message["Subject"] = "Your YN-12 account has been created"
+    message["From"] = f"{sender_name} <{sender}>"
+    message["To"] = recipient
+    message.set_content(
+        f"Hi {name},\n\n"
+        "Your YN-12 account was created successfully. You can now sign in "
+        "using this email address and the password you chose during sign-up.\n\n"
+        "If you did not create this account, you can ignore this email.\n\n"
+        "— YN-12"
+    )
+
+    try:
+        if port == 465:
+            context = ssl.create_default_context()
+            with smtplib.SMTP_SSL(host, port, context=context, timeout=20) as server:
+                server.login(username, password)
+                server.send_message(message)
+        else:
+            context = ssl.create_default_context()
+            with smtplib.SMTP(host, port, timeout=20) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                server.login(username, password)
+                server.send_message(message)
+        return True, "Confirmation email sent."
+    except Exception as error:
+        return False, f"Account created, but the confirmation email could not be sent: {error}"
 
 # ==========================================
 # PERMANENT GOOGLE DRIVE VAULT (CHATS + MEMORY)
@@ -162,7 +212,12 @@ if not st.session_state.current_user:
                         "vault": {"memories": [], "chats": {}},
                     }
                     save_vault(st.session_state.root_vault)
-                    st.success("Account created! Switch to the Login tab to sign in.")
+                    email_sent, email_status = send_signup_email(new_name, new_email)
+                    if email_sent:
+                        st.success(f"Account created! {email_status} Check your inbox, then sign in.")
+                    else:
+                        st.warning(f"Account created successfully. {email_status}")
+                        st.info("You can still sign in. Email delivery needs the SMTP settings listed in the README.")
     st.stop()
     
 defaults = {
