@@ -93,7 +93,7 @@ with st.sidebar:
 # ==========================================
 # 5. MAIN CHAT WEBSITE UI
 # ==========================================
-st.title("🤖 JARVIS-12")
+st.title("🤖 YN-12")
 st.caption("Independent AI Agent • Powered by custom Python tools")
 
 # Show chat history
