@@ -72,6 +72,28 @@ class WebsiteAuthApiTests(unittest.TestCase):
         self.assertEqual(added.json()["memories"], ["Prefers concise answers"])
         self.assertEqual(self.client.get("/api/vault").json()["memories"], ["Prefers concise answers"])
 
+    def test_saved_chats_round_trip_and_delete(self):
+        self.client.post("/api/auth/signup", json={
+            "name": "Test User",
+            "email": "test@example.com",
+            "password": "a sufficiently long password",
+        })
+        saved = self.client.post("/api/chats/chat_test_1", json={
+            "messages": [
+                {"role": "user", "content": "Hello YN-12", "images": [], "videos": []},
+                {"role": "assistant", "content": "Hello!", "tools": [], "images": [], "videos": []},
+            ],
+            "slate_title": "Notes",
+            "slate_content": "# Notes",
+        })
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.json()["title"], "Hello YN-12")
+        loaded = self.client.get("/api/chats/chat_test_1")
+        self.assertEqual(loaded.status_code, 200)
+        self.assertEqual(loaded.json()["slate_content"], "# Notes")
+        self.assertEqual(self.client.delete("/api/chats/chat_test_1").status_code, 200)
+        self.assertEqual(self.client.get("/api/chats/chat_test_1").status_code, 404)
+
     def test_login_upgrades_legacy_sha256_hash(self):
         import hashlib
         self.root["users"]["legacy@example.com"] = {
