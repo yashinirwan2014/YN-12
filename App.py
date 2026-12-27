@@ -15,7 +15,7 @@ import urllib.request
 
 from gradio_client import Client, handle_file
 from security import hash_password, verify_password
-from yn12_core import prepare_uploaded_image, clean_inline_math, render_latex_png, build_pdf_bytes, build_docx_bytes, load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, export_google_doc, cloudflare_flux_image, wan22_image_to_video, run_ollama_tool_loop
+from yn12_core import prepare_uploaded_image, clean_inline_math, render_latex_png, build_pdf_bytes, build_docx_bytes, load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, export_google_doc, cloudflare_flux_image, wan22_image_to_video, run_ollama_tool_loop, current_time_ist, safe_calculate_math, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault
 
 import matplotlib
 matplotlib.use("Agg")
@@ -222,48 +222,20 @@ def push_to_google_docs(title: str, markdown_content: str) -> str:
         return f"ERROR: {error}"
 # === START OF PART 2 ===
 def get_current_time() -> str:
-    """Returns the current date and time in IST."""
     st.session_state.tools_used.append("🕒 Time")
-    return ist_now().strftime("%A, %B %d, %Y at %I:%M:%S %p IST")
+    return current_time_ist()
 
 def calculate_math(expression: str) -> str:
-    """Evaluates a basic math expression accurately."""
     st.session_state.tools_used.append("🧮 Math")
-    if not re.match(r'^[0-9+\-*/().%\s*]+$', expression):
-        return "Error: Only basic math numbers and operators (+, -, *, /, **) are allowed."
-    try:
-        return str(eval(expression))
-    except Exception as e:
-        return f"Math error: {e}"
+    return safe_calculate_math(expression)
 
 def search_wikipedia(topic: str) -> str:
-    """Searches Wikipedia for accurate encyclopedic facts and summaries."""
     st.session_state.tools_used.append(f"📚 Wikipedia ({topic})")
-    headers = {"User-Agent": "YN12-Agent/1.0"}
-    try:
-        s_url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={urllib.parse.quote(topic)}&format=json&srlimit=1"
-        with urllib.request.urlopen(urllib.request.Request(s_url, headers=headers), timeout=10) as r:
-            hits = json.loads(r.read().decode("utf-8")).get("query", {}).get("search", [])
-        if not hits:
-            return f"No Wikipedia page found for '{topic}'."
-        title = hits[0]["title"].replace(" ", "_")
-        p_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(title)}"
-        with urllib.request.urlopen(urllib.request.Request(p_url, headers=headers), timeout=10) as r2:
-            page = json.loads(r2.read().decode("utf-8"))
-        return f"Title: {page.get('title', title)}\nSummary: {page.get('extract', '')}\nLink: {page.get('content_urls', {}).get('desktop', {}).get('page', '')}"
-    except Exception as e:
-        return f"Wikipedia error: {e}"
+    return search_wikipedia_summary(topic)
 
 def search_web(query: str) -> str:
-    """Searches the live internet for recent news, facts, or web info."""
     st.session_state.tools_used.append(f"🌐 Web ({query})")
-    try:
-        results = DDGS().text(query, max_results=5)
-        if not results:
-            return "No web results found."
-        return "\n\n".join(f"- {r.get('title','')}\n  {r.get('body','')}\n  {r.get('href','')}" for r in results)
-    except Exception as e:
-        return f"Web search error: {e}"
+    return search_web_results(query)
 
 def open_slate(title: str, markdown_content: str) -> str:
     """Opens or updates the live split-screen YN-12 Slate document workspace with Markdown + LaTeX."""
@@ -504,31 +476,12 @@ def generate_video(scene_prompt: str) -> str:
         return f"Hugging Face Wan 2.2 video generation failed: {e}"
 
 def save_memory(fact: str) -> str:
-    """Saves an important personal fact, goal, preference, or key takeaway into YN-12's permanent cross-chat memory."""
     st.session_state.tools_used.append("🧠 Saved Memory")
-    memories = st.session_state.vault.setdefault("memories", [])
-    if fact not in memories:
-        memories.append(fact)
-        save_vault(st.session_state.vault)
-    return f"Remembered permanently: '{fact}'"
+    return save_memory_in_vault(st.session_state.vault, fact)
 
 def search_past_chats(keyword: str = "") -> str:
-    """Searches all saved previous conversations so YN-12 can reference past chats inside a brand-new chat!"""
     st.session_state.tools_used.append(f"🔎 Past Chats ({keyword or 'recent'})")
-    chats = st.session_state.vault.get("chats", {})
-    if not chats:
-        return "No saved past chats yet."
-    matches = []
-    kw = keyword.lower().strip()
-    for cid, cdata in reversed(list(chats.items())):
-        if cid == st.session_state.current_chat_id:
-            continue
-        convo_text = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in cdata.get("messages", []))
-        if not kw or kw in cdata.get("title", "").lower() or kw in convo_text.lower():
-            matches.append(f"### Chat '{cdata.get('title')}' ({cdata.get('updated')})\n{convo_text[:2500]}")
-        if len(matches) >= 3:
-            break
-    return "\n\n---\n\n".join(matches) if matches else f"No past chats matched '{keyword}'."
+    return search_chats_in_vault(st.session_state.vault, st.session_state.get("current_chat_id", ""), keyword)
 
 def _tool_schema(fn) -> dict:
     signature = inspect.signature(fn)
