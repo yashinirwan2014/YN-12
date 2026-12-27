@@ -5,3 +5,4 @@ matplotlib
 pypandoc
 pillow
 pypdf
+gradio_client>=1.10.0
