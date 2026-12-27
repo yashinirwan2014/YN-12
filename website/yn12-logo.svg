@@ -1,1 +1,35 @@
-PLACEHOLDER
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+<title id="title">YN-12</title><desc id="desc">A friendly AI robot rising from an open book, framed by a glowing cosmic orbit.</desc>
+<defs>
+ <linearGradient id="glow" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f3b8ff"/><stop offset=".48" stop-color="#a58aff"/><stop offset="1" stop-color="#70caff"/></linearGradient>
+ <linearGradient id="book" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#b18aff"/><stop offset=".5" stop-color="#e8b8ff"/><stop offset="1" stop-color="#65caff"/></linearGradient>
+ <filter id="soft"><feGaussianBlur stdDeviation="13"/></filter>
+</defs>
+<rect width="1200" height="760" rx="44" fill="#101014"/>
+<g fill="none" stroke="url(#glow)" stroke-linecap="round">
+ <path d="M175 535C60 690 250 720 595 700c320-18 515-130 493-300" stroke-width="12" opacity=".8"/>
+ <path d="M735 170c190-105 405-25 365 115-12 44-45 79-82 107" stroke-width="10" opacity=".9"/>
+</g>
+<g fill="url(#glow)">
+ <path d="M175 155l14 38 38 14-38 14-14 38-14-38-38-14 38-14z"/>
+ <path d="M1020 330l17 45 45 17-45 17-17 45-17-45-45-17 45-17z"/>
+ <path d="M920 590l9 24 24 9-24 9-9 24-9-24-24-9 24-9z"/>
+</g>
+<g filter="url(#soft)" opacity=".45" fill="#a78bff"><ellipse cx="600" cy="425" rx="390" ry="190"/></g>
+<g stroke="url(#glow)" stroke-width="13" stroke-linecap="round" fill="none">
+ <path d="M465 270c0-100 60-164 135-164s135 64 135 164"/>
+ <path d="M450 222c-44-8-68 22-68 61v31c0 25 19 42 48 42h23"/>
+ <path d="M750 222c44-8 68 22 68 61v31c0 25-19 42-48 42h-23"/>
+</g>
+<rect x="466" y="160" width="268" height="220" rx="102" fill="#171522" stroke="url(#glow)" stroke-width="15"/>
+<path d="M535 270q25-42 50 0M615 270q25-42 50 0" fill="none" stroke="#e9d5ff" stroke-width="17" stroke-linecap="round"/>
+<path d="M600 92v-28" stroke="url(#glow)" stroke-width="10" stroke-linecap="round"/>
+<path d="M600 28l12 29 29 12-29 12-12 29-12-29-29-12 29-12z" fill="#efc0ff"/>
+<g fill="none" stroke="url(#book)" stroke-width="17" stroke-linejoin="round">
+ <path d="M160 400q225-90 440 60 215-150 440-60l-28 84q-220-75-412 70-192-145-412-70z"/>
+ <path d="M160 400q225-90 440 60 215-150 440-60"/>
+ <path d="M600 460v86"/>
+</g>
+<text x="600" y="635" text-anchor="middle" font-family="Arial,sans-serif" font-size="164" font-weight="900" letter-spacing="-10" fill="url(#glow)">YN-12</text>
+<path d="M285 665h630" stroke="url(#glow)" stroke-width="5" stroke-linecap="round" opacity=".8"/>
+</svg>
