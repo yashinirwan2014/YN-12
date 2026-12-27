@@ -184,6 +184,19 @@ def _user_vault(root: dict[str, Any], email: str) -> dict[str, Any]:
     return vault
 
 
+@app.middleware("http")
+async def same_origin_write_protection(request: Request, call_next):
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        origin = request.headers.get("origin")
+        if origin:
+            parsed_origin = urllib.parse.urlparse(origin)
+            if parsed_origin.netloc.lower() != request.headers.get("host", "").lower():
+                return Response("Cross-origin request blocked.", status_code=403)
+        if request.headers.get("sec-fetch-site") == "cross-site":
+            return Response("Cross-origin request blocked.", status_code=403)
+    return await call_next(request)
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "yn12-api"}
@@ -368,30 +381,50 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
         prompt = "You are in the YN-12 Website Builder. Create a complete responsive website for the user's request. Return one self-contained HTML code block with embedded CSS and JavaScript, then a brief note. Do not claim deployment.\n\n" + prompt
 
     try:
-        if data.mode == "image":
-            agent._pending_user_images = []
+        user_images = []
+        for item in data.attachments:
+            if str(item.get("mime", "")).startswith("image/"):
+                raw = base64.b64decode(item.get("b64", ""), validate=True)
+                if len(raw) > 8 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="An image exceeds the 8 MB upload limit.")
+                user_images.append({"b64": item.get("b64", ""), "caption": str(item.get("name", "image"))[:160], "filename": str(item.get("name", "image.png"))[:160]})
+        if data.mode in ("image", "video"):
+            agent._pending_user_images = user_images
             agent.images, agent.videos, agent.tools_used = [], [], []
-            reply = agent.generate_image(prompt)
+            agent.messages = history + [{"role": "user", "content": prompt, "images": user_images}]
+            reply = agent.generate_image(prompt) if data.mode == "image" else agent.generate_video(prompt)
             result = {"reply": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos,
                       "slate_title": agent.slate_title, "slate_content": agent.slate_content,
                       "messages": history + [
-                          {"role": "user", "content": prompt, "images": []},
-                          {"role": "assistant", "content": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos},
-                      ]}
-        elif data.mode == "video":
-            agent._pending_user_images = []
-            agent.images, agent.videos, agent.tools_used = [], [], []
-            reply = agent.generate_video(prompt)
-            result = {"reply": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos,
-                      "slate_title": agent.slate_title, "slate_content": agent.slate_content,
-                      "messages": history + [
-                          {"role": "user", "content": prompt, "images": []},
+                          {"role": "user", "content": prompt, "images": user_images},
                           {"role": "assistant", "content": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos},
                       ]}
         else:
             result = agent.run(prompt, data.attachments)
+    except HTTPException:
+        raise
     except Exception as error:
-        raise HTTPException(status_code=502, detail=f"YN-12 could not complete this request: {str(error)[:500]}") from error
+        # Keep direct image/video requests usable when the optional Ollama endpoint is offline.
+        if data.mode == "chat" and re.search(r"\\b(video|animation|animate|mp4)\\b", prompt, re.I):
+            agent._pending_user_images = user_images
+            agent.messages = history + [{"role": "user", "content": prompt, "images": user_images}]
+            agent.images, agent.videos, agent.tools_used = [], [], []
+            reply = agent.generate_video(prompt)
+            result = {"reply": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos,
+                      "slate_title": agent.slate_title, "slate_content": agent.slate_content,
+                      "messages": history + [{"role": "user", "content": prompt, "images": user_images},
+                          {"role": "assistant", "content": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos}]}
+        elif data.mode == "chat" and re.search(r"\\b(image|picture|photo|illustration|wallpaper|artwork)\\b", prompt, re.I):
+            agent._pending_user_images = user_images
+            agent.messages = history + [{"role": "user", "content": prompt, "images": user_images}]
+            agent.images, agent.videos, agent.tools_used = [], [], []
+            reply = agent.generate_image(prompt)
+            result = {"reply": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos,
+                      "slate_title": agent.slate_title, "slate_content": agent.slate_content,
+                      "messages": history + [{"role": "user", "content": prompt, "images": user_images},
+                          {"role": "assistant", "content": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos}]}
+        else:
+            raise HTTPException(status_code=502, detail=f"YN-12 could not complete this request: {str(error)[:500]}") from error
 
     messages = result.get("messages", [])
     # The existing Streamlit vault stores video attachments only up to 8 MB.
@@ -417,7 +450,6 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
 @app.post("/api/comfyui/run")
 def comfyui_run(data: ComfyUIInput, email: str = Depends(current_email)):
     import base64
-    from api.agent import Image
     reference = None
     if data.reference_image_b64:
         try:
