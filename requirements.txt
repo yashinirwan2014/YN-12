@@ -1,10 +1,7 @@
 streamlit>=1.43.0
-google-genai
 ddgs
 fpdf2
 matplotlib
 pypandoc
-huggingface_hub
 pillow
-imageio[ffmpeg]
-numpy
+pypdf
