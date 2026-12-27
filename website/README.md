@@ -1,15 +1,22 @@
 # YN-12 Website
 
-This folder contains the separate browser interface for YN-12. It is intentionally independent of the existing Streamlit app.
+The website is the browser interface for YN-12. It connects to the FastAPI service in `api/`; account data and provider credentials stay on the server.
 
-## Run locally
+The Streamlit app remains available separately.
 
-Open `index.html` in a browser, or serve this folder with any static file server.
+## Local preview
 
-## Backend connection
+Run the API using the instructions in [api/README.md](../api/README.md). It serves this folder at the root URL.
 
-The interface is currently a frontend preview. It does not contain provider credentials and does not call Cloudflare, Hugging Face, Ollama, Google Drive, or SMTP directly.
+## Workspaces
 
-When the secure backend API is ready, set `window.YN12_API_BASE` to its public HTTPS base URL before loading `app.js`. The API must implement authenticated `POST /api/chat` requests. Never put API keys, Streamlit secrets, service credentials, or private tokens in this folder.
+- Chat, image and video generation.
+- File and document analysis.
+- Python editor with browser-based execution.
+- Website editor with isolated live preview.
+- YN-12 Slate with PDF, DOCX and Google Docs export.
+- Optional ComfyUI workflows.
 
-The existing Streamlit app remains the working application while the API bridge is developed and tested.\n\nSee [FEATURE_PARITY.md](./FEATURE_PARITY.md) for the full acceptance checklist. The website is not considered complete until every listed capability is implemented and tested.
+The Python runner uses Pyodide inside a sandboxed browser frame. The website preview also runs in a sandboxed frame. Neither executes generated code on the API server.
+
+Provider keys, Google Drive secrets and SMTP credentials must never be added to files in this folder.
