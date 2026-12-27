@@ -86,3 +86,11 @@
 .history-row:hover .history-delete,.history-delete:focus-visible{opacity:1}
 .history-delete:hover{background:#3a2933;color:#ffb6c1}
 @media(max-width:720px){.history-list{max-height:30vh;min-height:70px}.history-entry{min-height:42px}}
+
+
+/* Always-visible account action in the main header. */
+.topbar-right{display:flex;align-items:center;gap:10px}
+.topbar-logout{border:1px solid #51456e;background:#292338;color:#e3dcf5;border-radius:9px;padding:7px 12px;font:600 11px 'DM Sans';cursor:pointer}
+.topbar-logout:hover{background:#39304b;border-color:#8c78c2;color:#fff}
+.topbar-logout:disabled{opacity:.55;cursor:wait}
+@media(max-width:420px){.preview-pill{display:none}.topbar-logout{padding:7px 10px}}
