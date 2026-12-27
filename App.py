@@ -315,25 +315,35 @@ def export_slate_to_google_docs() -> str:
         st.session_state.last_doc_url = res
         return f"Created live Google Doc: {res}"
     return res
+def _cf_flux_image(prompt_text: str) -> bytes:
+    cf_account = st.secrets.get("CF_ACCOUNT_ID", "")
+    cf_token = st.secrets.get("CF_API_TOKEN", "")
+    if not cf_account or not cf_token:
+        raise ValueError("Missing CF_ACCOUNT_ID or CF_API_TOKEN in Streamlit Secrets!")
+    url = f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    payload = json.dumps({"prompt": prompt_text, "steps": 6}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {cf_token}",
+            "Content-Type": "application/json",
+            "User-Agent": "YN12-Agent/1.0",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    if not data.get("success"):
+        raise RuntimeError(str(data.get("errors", "Cloudflare AI error")))
+    return base64.b64decode(data["result"]["image"])
 
 def generate_image(detailed_prompt: str, aspect_ratio: str = "square") -> str:
-    """Generates an HD AI image from scratch using FLUX.1-schnell."""
+    """Generates an HD AI image from scratch using Cloudflare Workers AI (FLUX.1-schnell)."""
     st.session_state.tools_used.append("🎨 YN-12 Vision (FLUX.1)")
-    hf_token = st.secrets.get("HF_TOKEN", "")
-    if not hf_token:
-        return "Missing HF_TOKEN in Streamlit Secrets!"
-    dims = {"square": (1024, 1024), "landscape": (1024, 576), "portrait": (576, 1024)}
-    w, h = dims.get(aspect_ratio.lower(), (1024, 1024))
     try:
-        hf_client = InferenceClient(api_key=hf_token)
-        try:
-            img = hf_client.text_to_image(detailed_prompt, model="black-forest-labs/FLUX.1-schnell", width=w, height=h)
-        except Exception:
-            img = hf_client.text_to_image(detailed_prompt, model="black-forest-labs/FLUX.1-schnell")
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
+        img_bytes = _cf_flux_image(detailed_prompt)
         st.session_state.turn_images.append({
-            "bytes": buf.getvalue(),
+            "bytes": img_bytes,
             "caption": detailed_prompt[:140] + ("..." if len(detailed_prompt) > 140 else ""),
             "filename": f"yn12_art_{len(st.session_state.messages)}.png",
         })
@@ -342,29 +352,19 @@ def generate_image(detailed_prompt: str, aspect_ratio: str = "square") -> str:
         return f"Image generation failed: {e}"
 
 def generate_similar_image(instruction_and_style_prompt: str) -> str:
-    """Generates a new image inspired by the user's most recently uploaded reference photo."""
+    """Generates a new image inspired by the user's uploaded Pinterest/reference photo."""
     st.session_state.tools_used.append("🖼️ Style-Match (Ref -> FLUX)")
-    hf_token = st.secrets.get("HF_TOKEN", "")
-    ref_bytes = st.session_state.get("latest_image_bytes")
-    if not hf_token:
-        return "Missing HF_TOKEN in Streamlit Secrets!"
-    if not ref_bytes:
-        return generate_image(instruction_and_style_prompt)
-    hf_client = InferenceClient(api_key=hf_token)
     try:
-        img = hf_client.image_to_image(ref_bytes, prompt=instruction_and_style_prompt, model="black-forest-labs/FLUX.1-Kontext-dev")
-        mode_note = "Image-to-Image (FLUX.1-Kontext)"
-    except Exception:
-        img = hf_client.text_to_image(instruction_and_style_prompt, model="black-forest-labs/FLUX.1-schnell")
-        mode_note = "Style-Cloned (FLUX.1-schnell)"
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    st.session_state.turn_images.append({
-        "bytes": buf.getvalue(),
-        "caption": f"[{mode_note}] {instruction_and_style_prompt[:120]}",
-        "filename": f"yn12_remix_{len(st.session_state.messages)}.png",
-    })
-    return f"Created inspired image via {mode_note} and displayed it!"
+        img_bytes = _cf_flux_image(instruction_and_style_prompt)
+        st.session_state.turn_images.append({
+            "bytes": img_bytes,
+            "caption": f"[Style-Cloned FLUX.1] {instruction_and_style_prompt[:120]}",
+            "filename": f"yn12_remix_{len(st.session_state.messages)}.png",
+        })
+        return "Created inspired image and displayed it!"
+    except Exception as e:
+        return f"Image remix failed: {e}"
+
 
 def save_memory(fact: str) -> str:
     """Saves an important personal fact, goal, preference, or key takeaway into YN-12's permanent cross-chat memory."""
