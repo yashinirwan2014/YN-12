@@ -115,6 +115,7 @@ def persist_current_chat():
         oldest_key = next(iter(chats))
         del chats[oldest_key]
     save_vault(st.session_state.vault)
+
 # ==========================================
 # MULTI-USER AUTH (STORED IN YOUR DRIVE VAULT)
 # ==========================================
@@ -134,33 +135,41 @@ if not st.session_state.current_user:
     tab_login, tab_signup = st.tabs(["🔐 Login", "✨ Create Account"])
 
     with tab_login:
-        u_in = st.text_input("Username", key="login_user").strip().lower()
-        p_in = st.text_input("Password", type="password", key="login_pass")
-        if st.button("Login", use_container_width=True):
-            users_db = st.session_state.root_vault.get("users", {})
-            if u_in in users_db and users_db[u_in]["password"] == _hash_pw(p_in):
-                st.session_state.current_user = u_in
-                st.session_state.vault = users_db[u_in].setdefault("vault", {"memories": [], "chats": {}})
-                st.rerun()
-            else:
-                st.error("Invalid username or password.")
+        with st.form("login_form"):
+            email_in = st.text_input("Email").strip().lower()
+            p_in = st.text_input("Password", type="password")
+            submitted_login = st.form_submit_button("Login", use_container_width=True)
+            if submitted_login:
+                users_db = st.session_state.root_vault.get("users", {})
+                if email_in in users_db and users_db[email_in]["password"] == _hash_pw(p_in):
+                    st.session_state.current_user = email_in
+                    st.session_state.vault = users_db[email_in].setdefault("vault", {"memories": [], "chats": {}})
+                    st.rerun()
+                else:
+                    st.error("Invalid email or password.")
 
     with tab_signup:
-        new_u = st.text_input("Choose a Username", key="reg_user").strip().lower()
-        new_p = st.text_input("Choose a Password", type="password", key="reg_pass")
-        if st.button("Sign Up", use_container_width=True):
-            users_db = st.session_state.root_vault.setdefault("users", {})
-            if not new_u or not new_p:
-                st.warning("Please enter both a username and password.")
-            elif new_u in users_db:
-                st.error("Username already taken!")
-            else:
-                users_db[new_u] = {
-                    "password": _hash_pw(new_p),
-                    "vault": {"memories": [], "chats": {}},
-                }
-                save_vault(st.session_state.root_vault)
-                st.success("Account created! Switch to the Login tab.")
+        with st.form("signup_form"):
+            new_name = st.text_input("Full Name / Username").strip()
+            new_email = st.text_input("Email").strip().lower()
+            new_p = st.text_input("Choose a Password", type="password")
+            submitted_signup = st.form_submit_button("Sign Up", use_container_width=True)
+            if submitted_signup:
+                users_db = st.session_state.root_vault.setdefault("users", {})
+                if not new_name or not new_email or not new_p:
+                    st.warning("Please fill in your name, email, and password.")
+                elif "@" not in new_email or "." not in new_email:
+                    st.warning("Please enter a valid email address.")
+                elif new_email in users_db:
+                    st.error("An account with this email already exists!")
+                else:
+                    users_db[new_email] = {
+                        "name": new_name,
+                        "password": _hash_pw(new_p),
+                        "vault": {"memories": [], "chats": {}},
+                    }
+                    save_vault(st.session_state.root_vault)
+                    st.success("Account created! Switch to the Login tab to sign in.")
     st.stop()
     
 defaults = {
