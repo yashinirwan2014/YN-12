@@ -160,9 +160,13 @@ def _required_env(name: str) -> str:
 def load_root_vault() -> dict[str, Any]:
     url = os.getenv("APPS_SCRIPT_URL", "").strip()
     secret = os.getenv("DRIVE_SECRET", "").strip()
+    started = time.perf_counter()
     try:
-        return load_vault_from_drive(url, secret)
+        vault = load_vault_from_drive(url, secret)
+        logger.info("YN-12 timing: vault_load_ms=%.0f", (time.perf_counter() - started) * 1000)
+        return vault
     except Exception as error:
+        logger.exception("YN-12 vault load failed after %.0f ms", (time.perf_counter() - started) * 1000)
         raise HTTPException(status_code=503, detail="Could not load the YN-12 account vault.") from error
 
 
@@ -268,6 +272,7 @@ def signup(data: SignupInput, request: Request):
 
 @app.post("/api/auth/login")
 def login(data: LoginInput, request: Request):
+    login_started = time.perf_counter()
     email = data.email.strip().lower()
     root = load_root_vault()
     user = root.get("users", {}).get(email)
@@ -287,10 +292,12 @@ def login(data: LoginInput, request: Request):
         LOGIN_OTP_REQUESTS[email] = requests + [now]
     code = f"{secrets.randbelow(1000000):06d}"
     challenge_id = uuid.uuid4().hex
+    otp_send_started = time.perf_counter()
     try:
         sent, detail = send_login_otp(user.get("name", email), email, dict(os.environ), code)
+        logger.info("YN-12 timing: otp_email_send_ms=%.0f", (time.perf_counter() - otp_send_started) * 1000)
     except Exception as error:
-        logger.exception("YN-12 login OTP setup failed (%s)", type(error).__name__)
+        logger.exception("YN-12 login OTP setup failed (%s) after %.0f ms", type(error).__name__, (time.perf_counter() - otp_send_started) * 1000)
         raise HTTPException(status_code=503, detail="Could not send your login code. Check the email service settings and try again.") from error
     if not sent:
         # Keep the SMTP diagnostic in server logs only; never expose it to the browser.
@@ -307,11 +314,13 @@ def login(data: LoginInput, request: Request):
             "expires": now + 300, "attempts": 0,
         }
     request.session.clear()
+    logger.info("YN-12 timing: login_total_ms=%.0f", (time.perf_counter() - login_started) * 1000)
     return {"ok": True, "otp_required": True, "challenge_id": challenge_id, "email_hint": email[:2] + "***" + email[email.find("@"):], "expires_in": 300}
 
 
 @app.post("/api/auth/verify-otp")
 def verify_login_otp(data: VerifyLoginOtpInput, request: Request):
+    verify_started = time.perf_counter()
     now = time.time()
     with LOGIN_OTP_LOCK:
         challenge = LOGIN_OTP_CHALLENGES.get(data.challenge_id)
@@ -333,7 +342,10 @@ def verify_login_otp(data: VerifyLoginOtpInput, request: Request):
     request.session.clear()
     request.session["email"] = challenge["email"]
     request.session["name"] = challenge["name"]
+    notification_started = time.perf_counter()
     login_email_sent = _send_login_email(challenge["name"], challenge["email"])
+    logger.info("YN-12 timing: login_notification_ms=%.0f", (time.perf_counter() - notification_started) * 1000)
+    logger.info("YN-12 timing: otp_verify_total_ms=%.0f", (time.perf_counter() - verify_started) * 1000)
     return {"ok": True, "email": challenge["email"], "name": challenge["name"], "login_email_sent": login_email_sent}
 
 
