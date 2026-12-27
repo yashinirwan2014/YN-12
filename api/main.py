@@ -74,6 +74,10 @@ class SlateInput(BaseModel):
     content: str = Field(max_length=200000)
 
 
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
 def _required_env(name: str) -> str:
     value = os.getenv(name, "").strip()
     if not value:
