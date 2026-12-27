@@ -274,7 +274,7 @@ def login(data: LoginInput, request: Request):
     valid, upgrade = verify_password(data.password, user.get("password", "") if isinstance(user, dict) else "")
     if not valid:
         raise HTTPException(status_code=401, detail="Invalid email or password.")
-    if not all(_env(key) for key in ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL")):
+    if not all(_env(key) for key in ("APPS_SCRIPT_URL", "DRIVE_SECRET")):
         raise HTTPException(status_code=503, detail="Email OTP is not configured. Please contact the YN-12 administrator.")
     now = time.time()
     with LOGIN_OTP_LOCK:
