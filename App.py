@@ -779,7 +779,11 @@ if prompt:
             user_display_images.append({"bytes": orig_bytes, "caption": f"📎 {f.name}"})
             local_parts.append({"image": base64.b64encode(enhanced_bytes).decode("utf-8")})
         elif f.type == "application/pdf":
-            local_parts.append(f"\\n[PDF attachment {f.name}]: PDF text extraction is not available.\\n")
+            try:
+                pdf_text = "\\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
+                local_parts.append(f"\\n[Extracted text from PDF '{f.name}']:\\n{pdf_text[:50000]}\\n")
+            except Exception as pdf_error:
+                local_parts.append(f"Could not extract text from PDF '{f.name}': {pdf_error}")
         else:
             text_data = raw.decode("utf-8", errors="ignore")[:15000]
             local_parts.append(f"\n[Uploaded file '{f.name}']:\n{text_data}\n")
