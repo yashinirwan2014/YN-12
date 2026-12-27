@@ -18,3 +18,15 @@ jobs:
         run: python -m py_compile App.py security.py
       - name: Test password security helpers
         run: python -m unittest discover -s tests -v
+
+  website-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check website JavaScript syntax
+        run: node --check website/app.js
+      - name: Check website files exist
+        run: test -s website/index.html && test -s website/styles.css && test -s website/FEATURE_PARITY.md
