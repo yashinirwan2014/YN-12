@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: yn12-website
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: pip install -r api/requirements.txt
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: YN12_ENV
+        value: production
+      - key: YN12_SESSION_SECRET
+        generateValue: true
+      - key: APPS_SCRIPT_URL
+        sync: false
+      - key: DRIVE_SECRET
+        sync: false
+      - key: OLLAMA_BASE_URL
+        sync: false
+      - key: OLLAMA_MODEL
+        value: qwen3-vl:8b
+      - key: OLLAMA_API_KEY
+        value: ""
+      - key: CF_ACCOUNT_ID
+        sync: false
+      - key: CF_API_TOKEN
+        sync: false
+      - key: HF_TOKEN
+        value: ""
+      - key: HF_VIDEO_SPACE
+        value: zerogpu-aoti/wan2-2-fp8da-aoti-faster
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: SMTP_FROM_NAME
+        value: YN-12
+      - key: COMFYUI_BASE_URL
+        value: ""
