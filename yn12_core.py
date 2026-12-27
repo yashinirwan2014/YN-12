@@ -8,6 +8,8 @@ import io
 import os
 import re
 import tempfile
+import json
+import urllib.request
 
 import matplotlib
 matplotlib.use("Agg")
@@ -15,6 +17,44 @@ import matplotlib.pyplot as plt
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from fpdf import FPDF
 import pypandoc
+
+
+def load_vault_from_drive(apps_script_url: str, drive_secret: str) -> dict:
+    """Load the original YN-12 root vault from the configured Google Apps Script."""
+    if not apps_script_url or not drive_secret:
+        raise RuntimeError("Google Drive vault is not configured.")
+    payload = json.dumps({"secret": drive_secret, "action": "load_vault"}).encode("utf-8")
+    request = urllib.request.Request(
+        apps_script_url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Google Apps Script returned an unexpected vault response.")
+    data.setdefault("memories", [])
+    data.setdefault("chats", {})
+    data.setdefault("users", {})
+    return data
+
+
+def save_vault_to_drive(vault: dict, apps_script_url: str, drive_secret: str) -> None:
+    """Persist the original YN-12 root vault through Google Apps Script."""
+    if not apps_script_url or not drive_secret:
+        raise RuntimeError("Google Drive vault is not configured.")
+    payload = json.dumps({
+        "secret": drive_secret,
+        "action": "save_vault",
+        "vault_json": json.dumps(vault),
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        apps_script_url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        response.read()
 
 def prepare_uploaded_image(raw_bytes: bytes) -> tuple[bytes, bytes]:
     img = Image.open(io.BytesIO(raw_bytes))
