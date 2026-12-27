@@ -218,12 +218,30 @@ function renderHistory() {
     remove.textContent = "×";
     remove.title = "Delete chat";
     remove.setAttribute("aria-label", "Delete chat");
-    remove.onclick = async () => {
+    remove.onclick = async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (remove.disabled) return;
+
+      const previousChats = conversations.slice();
+      remove.disabled = true;
+      remove.textContent = "…";
+      $("connectionNote").textContent = "Deleting chat…";
+
+      // Update the sidebar immediately; restore it if the server rejects deletion.
+      conversations = conversations.filter((item) => item.id !== chat.id);
+      renderHistory();
+      if (currentChatId === chat.id) newChat();
+
       try {
         await api("/api/chats/" + encodeURIComponent(chat.id), { method: "DELETE" });
         await loadVault();
-        if (currentChatId === chat.id) newChat();
-      } catch (error) { $("connectionNote").textContent = error.message; }
+        $("connectionNote").textContent = "Chat deleted.";
+      } catch (error) {
+        conversations = previousChats;
+        renderHistory();
+        $("connectionNote").textContent = "Could not delete chat: " + error.message;
+      }
     };
     row.append(open, remove);
     root.append(row);
