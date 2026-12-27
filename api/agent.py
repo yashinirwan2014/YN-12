@@ -65,18 +65,18 @@ def _safe_math(expression: str) -> str:
 
 
 def _clean_inline_math(text: str) -> str:
+    slash = chr(92)
     replacements = {
-        r"\\alpha": "α", r"\\beta": "β", r"\\gamma": "γ", r"\\delta": "δ",
-        r"\\Delta": "Δ", r"\\theta": "θ", r"\\lambda": "λ", r"\\mu": "μ",
-        r"\\pi": "π", r"\\rho": "ρ", r"\\sigma": "σ", r"\\phi": "φ",
-        r"\\omega": "ω", r"\\Omega": "Ω", r"\\times": "×", r"\\cdot": "·",
-        r"\\pm": "±", r"\\approx": "≈", r"\\neq": "≠", r"\\leq": "≤",
-        r"\\geq": "≥", r"\\infty": "∞", r"\\rightarrow": "→", r"\\to": "→",
-        r"^\\circ": "°", r"^2": "²", r"^3": "³",
+        slash + "alpha": "α", slash + "beta": "β", slash + "gamma": "γ", slash + "delta": "δ",
+        slash + "Delta": "Δ", slash + "theta": "θ", slash + "lambda": "λ", slash + "mu": "μ",
+        slash + "pi": "π", slash + "rho": "ρ", slash + "sigma": "σ", slash + "phi": "φ",
+        slash + "omega": "ω", slash + "Omega": "Ω", slash + "times": "×", slash + "cdot": "·",
+        slash + "pm": "±", slash + "approx": "≈", slash + "neq": "≠", slash + "leq": "≤",
+        slash + "geq": "≥", slash + "infty": "∞", slash + "rightarrow": "→", slash + "to": "→",
     }
     for source, target in replacements.items():
         text = text.replace(source, target)
-    return text
+    return text.replace("^\\circ", "°").replace("^2", "²").replace("^3", "³")
 
 
 def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
