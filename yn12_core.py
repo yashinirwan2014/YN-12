@@ -334,43 +334,33 @@ def send_login_notification(name: str, recipient: str, config: dict, login_time:
 
 
 def send_login_otp(name: str, recipient: str, config: dict, code: str) -> tuple[bool, str]:
-    """Email a short-lived YN-12 login verification code."""
-    required = ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL")
-    if any(not str(config.get(key, "")).strip() for key in required):
-        return False, "Email sending is not configured."
-    host = str(config.get("SMTP_HOST", "smtp.gmail.com")).strip()
-    port = int(config.get("SMTP_PORT", 465))
-    username = str(config.get("SMTP_USERNAME", "")).strip()
-    password = str(config.get("SMTP_PASSWORD", "")).replace(" ", "").replace("\\n", "").strip()
-    sender = str(config.get("SMTP_FROM_EMAIL", username)).strip()
-    sender_name = str(config.get("SMTP_FROM_NAME", "YN-12")).strip()
-    if sender.lower() != username.lower():
-        return False, "SMTP_FROM_EMAIL should match SMTP_USERNAME for Gmail SMTP."
-    message = EmailMessage()
-    message["Subject"] = "Your YN-12 login verification code"
-    message["From"] = f"{sender_name} <{sender}>"
-    message["To"] = recipient
-    message.set_content(
-        f"Hi {name},\\n\\nYour YN-12 login verification code is: {code}\\n\\n"
-        "This code expires in 5 minutes and can only be used once. "
-        "If you did not try to sign in, you can ignore this email.\\n\\n— YN-12"
+    """Send a short-lived YN-12 login code through the existing Apps Script web app."""
+    apps_script_url = str(config.get("APPS_SCRIPT_URL", "")).strip()
+    drive_secret = str(config.get("DRIVE_SECRET", "")).strip()
+    if not apps_script_url or not drive_secret:
+        return False, "Apps Script email delivery is not configured."
+
+    payload = json.dumps({
+        "secret": drive_secret,
+        "action": "send_login_otp",
+        "name": name,
+        "email": recipient,
+        "code": code,
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        apps_script_url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
     )
     try:
-        context = ssl.create_default_context()
-        if port == 465:
-            with smtplib.SMTP_SSL(host, port, context=context, timeout=20) as server:
-                server.login(username, password)
-                server.send_message(message)
-        else:
-            with smtplib.SMTP(host, port, timeout=20) as server:
-                server.ehlo()
-                server.starttls(context=context)
-                server.ehlo()
-                server.login(username, password)
-                server.send_message(message)
-        return True, "Verification code sent."
+        with urllib.request.urlopen(request, timeout=25) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if result.get("ok") is True:
+            return True, "Verification code sent."
+        return False, str(result.get("error", "Apps Script did not confirm email delivery."))
     except Exception as error:
-        return False, f"Could not send the verification code: {error}"
+        return False, f"Apps Script email delivery failed: {type(error).__name__}: {error}"
 
 
 
