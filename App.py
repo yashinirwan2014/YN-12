@@ -162,57 +162,13 @@ if not st.session_state.current_user:
                 save_vault(st.session_state.root_vault)
                 st.success("Account created! Switch to the Login tab.")
     st.stop()
-
-if "root_vault" not in st.session_state:
-    rv = load_vault()
-    rv.setdefault("users", {})
-    st.session_state.root_vault = rv
-
-if "current_user" not in st.session_state:
-    st.session_state.current_user = None
-
-def _hash_pw(pw: str) -> str:
-    return hashlib.sha256(pw.encode("utf-8")).hexdigest()
-
-if not st.session_state.current_user:
-    st.title("⚡ Welcome to YN-12")
-    tab_login, tab_signup = st.tabs(["🔐 Login", "✨ Create Account"])
-
-    with tab_login:
-        u_in = st.text_input("Username", key="login_user").strip().lower()
-        p_in = st.text_input("Password", type="password", key="login_pass")
-        if st.button("Login", use_container_width=True):
-            users_db = st.session_state.root_vault.get("users", {})
-            if u_in in users_db and users_db[u_in]["password"] == _hash_pw(p_in):
-                st.session_state.current_user = u_in
-                st.session_state.vault = users_db[u_in].setdefault("vault", {"memories": [], "chats": {}})
-                st.rerun()
-            else:
-                st.error("Invalid username or password.")
-
-    with tab_signup:
-        new_u = st.text_input("Choose a Username", key="reg_user").strip().lower()
-        new_p = st.text_input("Choose a Password", type="password", key="reg_pass")
-        if st.button("Sign Up", use_container_width=True):
-            users_db = st.session_state.root_vault.setdefault("users", {})
-            if not new_u or not new_p:
-                st.warning("Please enter both a username and password.")
-            elif new_u in users_db:
-                st.error("Username already taken!")
-            else:
-                users_db[new_u] = {
-                    "password": _hash_pw(new_p),
-                    "vault": {"memories": [], "chats": {}},
-                }
-                save_vault(st.session_state.root_vault)
-                st.success("Account created! Switch to the Login tab.")
-    st.stop()
     
 defaults = {
     "current_chat_id": f"chat_{ist_now().strftime('%Y%m%d_%H%M%S')}",
     "messages": [],
     "tools_used": [],
     "turn_images": [],
+    "turn_videos": [],
     "latest_image_bytes": None,
     "slate_open": False,
     "slate_title": "Untitled Document",
@@ -567,6 +523,7 @@ def create_agent(past_messages: list | None = None):
             export_slate_to_google_docs,
             generate_image,
             generate_similar_image,
+            generate_video,
             save_memory,
             search_past_chats,
         ],
