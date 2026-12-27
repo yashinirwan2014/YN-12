@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import base64
 import datetime
+import hashlib
+import hmac
+import secrets
+import time
 import io
 import json
 import mimetypes
@@ -52,7 +56,11 @@ EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 MAX_CHAT_COUNT = 30
 JOB_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="yn12-job")
 JOBS: dict[str, dict[str, Any]] = {}
-JOBS_LOCK = threading.Lock()\nLOGIN_OTP_CHALLENGES: dict[str, dict[str, Any]] = {}\nLOGIN_OTP_REQUESTS: dict[str, list[float]] = {}\nLOGIN_OTP_LOCK = threading.Lock()\nLOGIN_OTP_PEPPER = secrets.token_bytes(32)
+JOBS_LOCK = threading.Lock()
+LOGIN_OTP_CHALLENGES: dict[str, dict[str, Any]] = {}
+LOGIN_OTP_REQUESTS: dict[str, list[float]] = {}
+LOGIN_OTP_LOCK = threading.Lock()
+LOGIN_OTP_PEPPER = secrets.token_bytes(32)
 
 
 def _submit_job(owner: str, function, *args):
