@@ -8,6 +8,7 @@ import secrets
 import time
 import io
 import json
+import logging
 import mimetypes
 import os
 import threading
@@ -30,6 +31,8 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from security import hash_password, verify_password
 from yn12_core import load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, send_login_notification, send_login_otp, export_google_doc
+
+logger = logging.getLogger("yn12.auth")
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBSITE_DIR = os.path.join(APP_DIR, "website")
@@ -284,8 +287,15 @@ def login(data: LoginInput, request: Request):
         LOGIN_OTP_REQUESTS[email] = requests + [now]
     code = f"{secrets.randbelow(1000000):06d}"
     challenge_id = uuid.uuid4().hex
-    sent, detail = send_login_otp(user.get("name", email), email, dict(os.environ), code)
+    try:
+        sent, detail = send_login_otp(user.get("name", email), email, dict(os.environ), code)
+    except Exception as error:
+        logger.exception("YN-12 login OTP setup failed (%s)", type(error).__name__)
+        raise HTTPException(status_code=503, detail="Could not send your login code. Check the email service settings and try again.") from error
     if not sent:
+        # Keep the SMTP diagnostic in server logs only; never expose it to the browser.
+        safe_detail = re.sub(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[email]", str(detail), flags=re.IGNORECASE)
+        logger.error("YN-12 login OTP delivery failed: %s", safe_detail[:300])
         raise HTTPException(status_code=503, detail="Could not send your login code. Check the email service settings and try again.")
     if upgrade:
         user["password"] = hash_password(data.password)
