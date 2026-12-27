@@ -15,6 +15,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import Response as RawResponse
 from fastapi.staticfiles import StaticFiles
 from api.agent import YN12Agent, build_pdf_bytes, build_docx_bytes
+from api.comfyui import run_workflow
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -72,6 +73,13 @@ class ChatInput(BaseModel):
 class SlateInput(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     content: str = Field(max_length=200000)
+
+
+class ComfyUIInput(BaseModel):
+    kind: str
+    prompt: str = Field(min_length=1, max_length=4000)
+    workflow: dict[str, Any]
+    reference_image_b64: str | None = None
 
 
 def _env(name: str, default: str = "") -> str:
@@ -403,6 +411,31 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
         "slate_title": result.get("slate_title", "Untitled Document"),
         "slate_content": result.get("slate_content", ""),
         "chat_id": data.chat_id,
+    }
+
+
+@app.post("/api/comfyui/run")
+def comfyui_run(data: ComfyUIInput, email: str = Depends(current_email)):
+    import base64
+    from api.agent import Image
+    reference = None
+    if data.reference_image_b64:
+        try:
+            reference = base64.b64decode(data.reference_image_b64, validate=True)
+        except Exception as error:
+            raise HTTPException(status_code=400, detail="Reference image is invalid.") from error
+        if len(reference) > 8 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Reference image exceeds 8 MB.")
+    try:
+        output, filename, category = run_workflow(data.kind, data.prompt, data.workflow, reference)
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=f"ComfyUI workflow failed: {str(error)[:400]}") from error
+    media_type = "video/mp4" if category == "videos" else "image/gif" if category == "gifs" else "image/png"
+    return {
+        "filename": filename,
+        "category": category,
+        "media_type": media_type,
+        "b64": base64.b64encode(output).decode(),
     }
 
 
