@@ -54,9 +54,20 @@ JOBS_LOCK = threading.Lock()
 
 def _submit_job(owner: str, function, *args):
     job_id = uuid.uuid4().hex
+    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
     with JOBS_LOCK:
-        JOBS[job_id] = {"owner": owner, "status": "queued", "result": None, "error": None,
-                        "created": datetime.datetime.now(datetime.timezone.utc).timestamp()}
+        for old_id, old_job in list(JOBS.items()):
+            if old_job.get("status") in ("completed", "failed") and now - old_job.get("created", now) > 3600:
+                JOBS.pop(old_id, None)
+        active = sum(1 for item in JOBS.values() if item.get("status") in ("queued", "running"))
+        if active >= 4:
+            raise HTTPException(status_code=429, detail="YN-12 is already processing several tasks. Please wait and try again.")
+        while len(JOBS) >= 100:
+            removable = next((key for key, value in JOBS.items() if value.get("status") in ("completed", "failed")), None)
+            if removable is None:
+                break
+            JOBS.pop(removable, None)
+        JOBS[job_id] = {"owner": owner, "status": "queued", "result": None, "error": None, "created": now}
     def work():
         with JOBS_LOCK:
             JOBS[job_id]["status"] = "running"
@@ -234,6 +245,36 @@ async def same_origin_write_protection(request: Request, call_next):
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "yn12-api"}
+
+
+@app.get("/api/diagnostics")
+def diagnostics(email: str = Depends(current_email)):
+    vault_configured = bool(_env("APPS_SCRIPT_URL") and _env("DRIVE_SECRET"))
+    ollama_url = _env("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    parsed = urllib.parse.urlparse(ollama_url)
+    ollama = {"configured": bool(_env("OLLAMA_BASE_URL")), "reachable": False, "models": [], "detail": "Ollama endpoint is not configured."}
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        headers = {}
+        api_key = _env("OLLAMA_API_KEY")
+        if api_key and (parsed.scheme == "https" or parsed.hostname in ("localhost", "127.0.0.1")):
+            headers["Authorization"] = f"Bearer {api_key}"
+        try:
+            request = urllib.request.Request(ollama_url + "/api/tags", headers=headers)
+            with urllib.request.urlopen(request, timeout=5) as response:
+                data = json.loads(response.read().decode())
+            ollama["reachable"] = True
+            ollama["models"] = [item.get("name", "") for item in data.get("models", []) if item.get("name")][:20]
+            ollama["detail"] = "Connected" if ollama["models"] else "Endpoint reachable; no models were listed."
+        except Exception:
+            ollama["detail"] = "Endpoint unavailable. Check OLLAMA_BASE_URL and its network access."
+    return {
+        "vault": {"configured": vault_configured},
+        "ollama": ollama,
+        "image_generation": {"configured": bool(_env("CF_ACCOUNT_ID") and _env("CF_API_TOKEN"))},
+        "video_generation": {"configured": True, "provider": "Hugging Face Wan 2.2 ZeroGPU"},
+        "comfyui": {"configured": bool(_env("COMFYUI_BASE_URL"))},
+        "smtp": {"configured": bool(_env("SMTP_HOST") and _env("SMTP_USERNAME") and _env("SMTP_PASSWORD") and _env("SMTP_FROM_EMAIL"))},
+    }
 
 
 @app.post("/api/auth/signup")
@@ -432,6 +473,7 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
         slate_title=saved.get("slate_title", "Untitled Document"),
         slate_content=saved.get("slate_content", ""),
     )
+    memories_before = list(agent.vault.get("memories", []))
     prompt = data.prompt.strip()
     if data.mode == "python":
         prompt = "You are in the YN-12 Python workspace. Write or explain Python code for the user's request. When code is requested, return one complete Python code block and a brief explanation. Do not claim to have executed it.\n\n" + prompt
@@ -485,6 +527,11 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
             raise HTTPException(status_code=502, detail=f"YN-12 could not complete this request: {str(error)[:500]}") from error
 
     messages = result.get("messages", [])
+    if agent.vault.get("memories", []) != memories_before:
+        latest_root = load_root_vault()
+        latest_vault = _user_vault(latest_root, email)
+        latest_vault["memories"] = agent.vault.get("memories", [])
+        save_root_vault(latest_root)
     # The existing Streamlit vault stores video attachments only up to 8 MB.
     for message in messages:
         message["videos"] = [item for item in message.get("videos", []) if len(item.get("b64", "")) <= 11_184_812]
