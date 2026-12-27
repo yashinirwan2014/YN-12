@@ -17,7 +17,7 @@ from ddgs import DDGS
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pypdf import PdfReader
 from gradio_client import Client, handle_file
-from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_ollama_tool_loop, current_time_ist, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault, safe_calculate_math as _safe_math
+from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_cloudflare_chat_tool_loop, current_time_ist, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault, safe_calculate_math as _safe_math
 
 
 def _env(name: str, default: str = "") -> str:
@@ -209,16 +209,15 @@ class YN12Agent:
         user_message = {"role": "user", "content": user_content}
         if images: user_message["images"] = images
         history.append(user_message)
-        base = _env("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
-        model = _env("OLLAMA_MODEL", "qwen3-vl:8b")
-        api_key = _env("OLLAMA_API_KEY")
+        model = _env("CF_CHAT_MODEL", "@cf/google/gemma-4-26b-a4b-it")
 
         def execute_tool(name, args):
             target = self.tool_map.get(name)
             return target(**args) if target else f"Tool not found: {name}"
 
-        history, message = run_ollama_tool_loop(
-            history, model, base, api_key, self.tools, execute_tool
+        history, message = run_cloudflare_chat_tool_loop(
+            history, _env("CF_ACCOUNT_ID"), _env("CF_API_TOKEN"),
+            self.tools, execute_tool, model=model
         )
         reply = message.get("content", "")
         self.messages.append({"role": "user", "content": prompt, "images": self._pending_user_images})
