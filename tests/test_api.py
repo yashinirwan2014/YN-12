@@ -12,6 +12,8 @@ from yn12_core import clean_inline_math as _clean_inline_math, run_ollama_tool_l
 
 class WebsiteAuthApiTests(unittest.TestCase):
     def setUp(self):
+        main.LOGIN_OTP_CHALLENGES.clear()
+        main.LOGIN_OTP_REQUESTS.clear()
         self.root = {"users": {}}
         self.load_patch = patch.object(main, "load_root_vault", side_effect=lambda: self.root)
         self.save_patch = patch.object(main, "save_root_vault", side_effect=lambda value: None)
