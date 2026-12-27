@@ -12,7 +12,9 @@ from email.message import EmailMessage
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.responses import Response as RawResponse
 from fastapi.staticfiles import StaticFiles
+from api.agent import YN12Agent, build_pdf_bytes, build_docx_bytes
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -58,6 +60,18 @@ class SaveChatInput(BaseModel):
     messages: list[dict[str, Any]] = Field(min_length=1, max_length=100)
     slate_title: str = Field(default="Untitled Document", max_length=200)
     slate_content: str = Field(default="", max_length=200000)
+
+
+class ChatInput(BaseModel):
+    chat_id: str = Field(min_length=1, max_length=80)
+    prompt: str = Field(min_length=1, max_length=20000)
+    mode: str = Field(default="chat", max_length=30)
+    attachments: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
+
+
+class SlateInput(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(max_length=200000)
 
 
 def _required_env(name: str) -> str:
@@ -310,6 +324,149 @@ def save_chat(chat_id: str, data: SaveChatInput, email: str = Depends(current_em
         del vault["chats"][next(iter(vault["chats"]))]
     save_root_vault(root)
     return {"ok": True, "id": chat_id, "title": title}
+
+
+@app.post("/api/chat")
+def chat(data: ChatInput, email: str = Depends(current_email)):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", data.chat_id):
+        raise HTTPException(status_code=400, detail="Invalid chat identifier.")
+    if data.mode not in ("chat", "image", "video", "python", "website"):
+        raise HTTPException(status_code=400, detail="Unsupported workspace mode.")
+    if not data.prompt.strip():
+        raise HTTPException(status_code=400, detail="Enter a message first.")
+    if len(data.attachments) > 8:
+        raise HTTPException(status_code=413, detail="You can attach up to 8 files per message.")
+
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    saved = vault["chats"].get(data.chat_id, {})
+    history = saved.get("messages", []) if isinstance(saved, dict) else []
+    agent = YN12Agent(
+        root=root,
+        email=email,
+        chat_id=data.chat_id,
+        messages=history,
+        slate_title=saved.get("slate_title", "Untitled Document"),
+        slate_content=saved.get("slate_content", ""),
+    )
+    prompt = data.prompt.strip()
+    if data.mode == "python":
+        prompt = "You are in the YN-12 Python workspace. Write or explain Python code for the user's request. When code is requested, return one complete Python code block and a brief explanation. Do not claim to have executed it.\n\n" + prompt
+    elif data.mode == "website":
+        prompt = "You are in the YN-12 Website Builder. Create a complete responsive website for the user's request. Return one self-contained HTML code block with embedded CSS and JavaScript, then a brief note. Do not claim deployment.\n\n" + prompt
+
+    try:
+        if data.mode == "image":
+            agent._pending_user_images = []
+            agent.images, agent.videos, agent.tools_used = [], [], []
+            reply = agent.generate_image(prompt)
+            result = {"reply": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos,
+                      "slate_title": agent.slate_title, "slate_content": agent.slate_content,
+                      "messages": history + [
+                          {"role": "user", "content": prompt, "images": []},
+                          {"role": "assistant", "content": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos},
+                      ]}
+        elif data.mode == "video":
+            agent._pending_user_images = []
+            agent.images, agent.videos, agent.tools_used = [], [], []
+            reply = agent.generate_video(prompt)
+            result = {"reply": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos,
+                      "slate_title": agent.slate_title, "slate_content": agent.slate_content,
+                      "messages": history + [
+                          {"role": "user", "content": prompt, "images": []},
+                          {"role": "assistant", "content": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos},
+                      ]}
+        else:
+            result = agent.run(prompt, data.attachments)
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=f"YN-12 could not complete this request: {str(error)[:500]}") from error
+
+    messages = result.get("messages", [])
+    # The existing Streamlit vault stores video attachments only up to 8 MB.
+    for message in messages:
+        message["videos"] = [item for item in message.get("videos", []) if len(item.get("b64", "")) <= 11_184_812]
+        message["images"] = [item for item in message.get("images", []) if len(item.get("b64", "")) <= 5_592_408]
+    save_chat(data.chat_id, SaveChatInput(
+        messages=messages[-100:],
+        slate_title=result.get("slate_title", "Untitled Document"),
+        slate_content=result.get("slate_content", ""),
+    ), email)
+    return {
+        "reply": result.get("reply", ""),
+        "tools": result.get("tools", []),
+        "images": result.get("images", []),
+        "videos": result.get("videos", []),
+        "slate_title": result.get("slate_title", "Untitled Document"),
+        "slate_content": result.get("slate_content", ""),
+        "chat_id": data.chat_id,
+    }
+
+
+@app.get("/api/slate/{chat_id}")
+def get_slate(chat_id: str, email: str = Depends(current_email)):
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    chat = vault["chats"].get(chat_id, {})
+    return {"title": chat.get("slate_title", "Untitled Document"), "content": chat.get("slate_content", "")}
+
+
+@app.put("/api/slate/{chat_id}")
+def update_slate(chat_id: str, data: SlateInput, email: str = Depends(current_email)):
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    chat = vault["chats"].get(chat_id)
+    if not isinstance(chat, dict):
+        chat = {"title": "Slate", "updated": "", "messages": []}
+        vault["chats"][chat_id] = chat
+    chat["slate_title"] = data.title
+    chat["slate_content"] = data.content
+    save_root_vault(root)
+    return {"ok": True, "title": data.title}
+
+
+@app.get("/api/slate/{chat_id}/pdf")
+def export_slate_pdf(chat_id: str, email: str = Depends(current_email)):
+    root = load_root_vault()
+    chat = _user_vault(root, email)["chats"].get(chat_id)
+    if not chat or not chat.get("slate_content", "").strip():
+        raise HTTPException(status_code=404, detail="Slate is empty.")
+    content = build_pdf_bytes(chat.get("slate_title", "YN-12 Slate"), chat["slate_content"])
+    return RawResponse(content, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="yn12-slate.pdf"'})
+
+
+@app.get("/api/slate/{chat_id}/docx")
+def export_slate_docx(chat_id: str, email: str = Depends(current_email)):
+    root = load_root_vault()
+    chat = _user_vault(root, email)["chats"].get(chat_id)
+    if not chat or not chat.get("slate_content", "").strip():
+        raise HTTPException(status_code=404, detail="Slate is empty.")
+    content = build_docx_bytes(chat.get("slate_title", "YN-12 Slate"), chat["slate_content"])
+    return RawResponse(content, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                       headers={"Content-Disposition": 'attachment; filename="yn12-slate.docx"'})
+
+
+@app.post("/api/slate/{chat_id}/google-docs")
+def export_slate_google_docs(chat_id: str, email: str = Depends(current_email)):
+    root = load_root_vault()
+    chat = _user_vault(root, email)["chats"].get(chat_id)
+    if not chat or not chat.get("slate_content", "").strip():
+        raise HTTPException(status_code=404, detail="Slate is empty.")
+    url = _env("APPS_SCRIPT_URL")
+    secret = _env("DRIVE_SECRET")
+    if not url or not secret:
+        raise HTTPException(status_code=503, detail="Google Docs export is not configured.")
+    from api.agent import build_docx_bytes
+    payload = json.dumps({"secret": secret, "title": chat.get("slate_title", "YN-12 Slate"),
+                          "docx_base64": base64.b64encode(build_docx_bytes(chat.get("slate_title", "YN-12 Slate"), chat["slate_content"])).decode()}).encode()
+    request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            result = json.loads(response.read().decode())
+    except Exception as error:
+        raise HTTPException(status_code=502, detail="Google Docs export failed.") from error
+    if not result.get("url"):
+        raise HTTPException(status_code=502, detail=result.get("error", "Google Docs export failed."))
+    return {"url": result["url"]}
 
 
 @app.get("/api/chats/{chat_id}")
