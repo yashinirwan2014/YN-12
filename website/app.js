@@ -446,7 +446,7 @@ async function loadSlate() {
 }
 
 async function saveSlate() {
-  if (!authenticated) return;
+  if (!authenticated) return false;
   try {
     await api("/api/slate/" + encodeURIComponent(chatId()), {
       method: "PUT",
@@ -454,7 +454,11 @@ async function saveSlate() {
     });
     $("slateStatus").textContent = "Saved to this chat.";
     await loadVault();
-  } catch (error) { $("slateStatus").textContent = error.message; }
+    return true;
+  } catch (error) {
+    $("slateStatus").textContent = error.message;
+    return false;
+  }
 }
 
 async function downloadEndpoint(path, filename) {
@@ -472,7 +476,8 @@ async function downloadEndpoint(path, filename) {
 
 async function exportSlate(kind) {
   try {
-    await saveSlate();
+    const saved = await saveSlate();
+    if (!saved) throw new Error("Save the Slate document before exporting.");
     if (kind === "google") {
       const result = await api("/api/slate/" + encodeURIComponent(currentChatId) + "/google-docs", {method: "POST"});
       window.open(result.url, "_blank", "noopener");
