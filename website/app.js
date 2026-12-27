@@ -517,7 +517,18 @@ async function runComfyWorkflow() {
     link.download = result.filename || "yn12-comfy-output";
     link.textContent = "Download output";
     container.append(link);
-    $("connectionNote").textContent = "ComfyUI workflow completed.";
+    const mediaRecord = {b64: result.b64, mime: result.media_type, caption: $("comfyPrompt").value, filename: result.filename};
+    const userMessage = {role:"user", content:"ComfyUI workflow: " + $("comfyPrompt").value, images:[], videos:[]};
+    const assistantMessage = {role:"assistant", content:"ComfyUI workflow completed.", images:result.category === "videos" ? [] : [mediaRecord], videos:result.category === "videos" ? [mediaRecord] : []};
+    current.push(userMessage, assistantMessage);
+    addMessage("user", userMessage.content);
+    addMessage("assistant", assistantMessage.content, assistantMessage);
+    await api("/api/chats/" + encodeURIComponent(chatId()), {
+      method:"POST",
+      body:JSON.stringify({messages:current.slice(-100), slate_title:$("slateTitle").value || "Untitled Document", slate_content:$("slateContent").value || ""})
+    });
+    await loadVault();
+    $("connectionNote").textContent = "ComfyUI workflow completed and saved to chat.";
   } catch (error) { $("comfyOutput").textContent = error.message; }
   finally { button.disabled = false; }
 }
