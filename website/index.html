@@ -123,7 +123,7 @@
       <p class="eyebrow">YOUR PERSONAL AI WORKSPACE</p>
       <h2>Welcome to YN-12</h2>
       <p class="auth-copy">Sign in to access your saved chats and memory.</p>
-      <div class="auth-tabs"><button type="button" class="auth-tab selected" data-auth-tab="login">Log in</button><button type="button" class="auth-tab" data-auth-tab="signup">Create account</button></div>
+      <div class="auth-tabs" id="authTabs"><button type="button" class="auth-tab selected" data-auth-tab="login">Log in</button><button type="button" class="auth-tab" data-auth-tab="signup">Create account</button></div>
       <form id="loginForm" class="auth-form">
         <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
@@ -134,6 +134,12 @@
         <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
         <label>Password<input name="password" type="password" autocomplete="new-password" minlength="10" required maxlength="256"></label>
         <button type="submit" class="auth-submit">Create account</button>
+      </form>
+      <form id="otpForm" class="auth-form" hidden>
+        <p id="otpEmailHint" class="auth-copy"></p>
+        <label>Email verification code<input id="otpCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></label>
+        <button type="submit" class="auth-submit">Verify and log in</button>
+        <button type="button" id="backToLogin" class="auth-back">Back to login</button>
       </form>
       <p id="authMessage" class="auth-message" role="status"></p>
     </div>
