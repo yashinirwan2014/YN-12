@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from security import hash_password, verify_password
+from yn12_core import load_vault_from_drive, save_vault_to_drive
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBSITE_DIR = os.path.join(APP_DIR, "website")
@@ -143,35 +144,17 @@ def _required_env(name: str) -> str:
 def load_root_vault() -> dict[str, Any]:
     url = os.getenv("APPS_SCRIPT_URL", "").strip()
     secret = os.getenv("DRIVE_SECRET", "").strip()
-    if not url or not secret:
-        raise HTTPException(status_code=503, detail="Google Drive vault is not configured on the YN-12 server.")
-    payload = json.dumps({"secret": secret, "action": "load_vault"}).encode("utf-8")
-    request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            data = json.loads(response.read().decode("utf-8"))
+        return load_vault_from_drive(url, secret)
     except Exception as error:
         raise HTTPException(status_code=503, detail="Could not load the YN-12 account vault.") from error
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=503, detail="The YN-12 vault returned an invalid response.")
-    data.setdefault("users", {})
-    return data
 
 
 def save_root_vault(vault: dict[str, Any]) -> None:
     url = os.getenv("APPS_SCRIPT_URL", "").strip()
     secret = os.getenv("DRIVE_SECRET", "").strip()
-    if not url or not secret:
-        raise HTTPException(status_code=503, detail="Google Drive vault is not configured on the YN-12 server.")
-    payload = json.dumps({
-        "secret": secret,
-        "action": "save_vault",
-        "vault_json": json.dumps(vault),
-    }).encode("utf-8")
-    request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            response.read()
+        save_vault_to_drive(vault, url, secret)
     except Exception as error:
         raise HTTPException(status_code=503, detail="Could not save the YN-12 account vault.") from error
 
