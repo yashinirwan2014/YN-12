@@ -18,8 +18,8 @@ def _replace(value: Any, token: str, replacement: str):
     return value
 
 
-def _base_url() -> str:
-    base = os.getenv("COMFYUI_BASE_URL", "").strip().rstrip("/")
+def _base_url(base_url: str | None = None) -> str:
+    base = (base_url or os.getenv("COMFYUI_BASE_URL", "")).strip().rstrip("/")
     if not base:
         raise RuntimeError("ComfyUI is not configured. Set COMFYUI_BASE_URL on the YN-12 API server.")
     parsed = urllib.parse.urlparse(base)
@@ -50,12 +50,12 @@ def _upload_image(base: str, image_bytes: bytes) -> str:
     return name
 
 
-def run_workflow(kind: str, prompt: str, workflow: dict, reference_image: bytes | None = None) -> tuple[bytes, str, str]:
+def run_workflow(kind: str, prompt: str, workflow: dict, reference_image: bytes | None = None, base_url: str | None = None) -> tuple[bytes, str, str]:
     if kind not in ("image", "video"):
         raise ValueError("Workflow kind must be image or video.")
     if not isinstance(workflow, dict) or len(json.dumps(workflow)) > 1_000_000:
         raise ValueError("Workflow must be a JSON object under 1 MB.")
-    base = _base_url()
+    base = _base_url(base_url)
     workflow = _replace(workflow, "__PROMPT__", prompt[:4000])
     if reference_image:
         image_name = _upload_image(base, reference_image)
