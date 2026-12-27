@@ -24,6 +24,19 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function runJob(path, payload) {
+  const queued = await api(path, {method:"POST", body:JSON.stringify(payload)});
+  const started = Date.now();
+  while (Date.now() - started < 30 * 60 * 1000) {
+    await new Promise((resolve) => setTimeout(resolve, 1800));
+    const status = await api("/api/jobs/" + encodeURIComponent(queued.job_id));
+    if (status.status === "completed") return status.result;
+    if (status.status === "failed") throw new Error(status.error || "Background job failed.");
+    $("connectionNote").textContent = status.status === "queued" ? "YN-12 job queued..." : "YN-12 is working...";
+  }
+  throw new Error("This task took too long. Check the saved chat before retrying.");
+}
+
 function chatId() {
   if (!currentChatId) {
     const suffix = window.crypto?.randomUUID ? crypto.randomUUID().replaceAll("-", "") : String(Date.now()) + Math.random().toString(36).slice(2);
@@ -272,7 +285,7 @@ async function send() {
       const last = messages.lastElementChild?.querySelector(".message-content");
       if (last) addMedia(last, userMedia, "image");
     }
-    const result = await api("/api/chat", {
+    const result = await runJob("/api/chat/jobs", {
       method: "POST",
       body: JSON.stringify({ chat_id: chatId(), prompt: userText, mode: activeMode, attachments })
     });
@@ -482,7 +495,7 @@ async function runComfyWorkflow() {
     const workflow = JSON.parse(await file.text());
     const referenceFile = $("workflowImage").files[0];
     const reference = referenceFile ? await fileToPayload(referenceFile) : null;
-    const result = await api("/api/comfyui/run", {
+    const result = await runJob("/api/comfyui/jobs", {
       method: "POST",
       body: JSON.stringify({
         kind: $("comfyKind").value,
