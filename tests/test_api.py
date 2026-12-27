@@ -102,7 +102,7 @@ class WebsiteAuthApiTests(unittest.TestCase):
         self.assertIn("exponent is too large", _safe_math("2 ** 1000"))
 
     def test_latex_cleanup(self):
-        self.assertEqual(_clean_inline_math(chr(92) + "alpha + " + chr(92) + "beta"), "α + β")
+        self.assertEqual(_clean_inline_math("$" + chr(92) + "alpha + " + chr(92) + "beta$"), "α + β")
 
     def test_chat_requires_login(self):
         response = self.client.post("/api/chat", json={
