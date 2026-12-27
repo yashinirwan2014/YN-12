@@ -17,7 +17,7 @@ jobs:
       - name: Install API test dependencies
         run: python -m pip install -r api/requirements.txt
       - name: Compile application and API
-        run: python -m py_compile App.py security.py api/main.py
+        run: python -m py_compile App.py security.py api/*.py
       - name: Test password security and website API
         run: python -m unittest discover -s tests -v
 
