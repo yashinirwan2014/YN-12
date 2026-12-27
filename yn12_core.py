@@ -12,11 +12,15 @@ import json
 import urllib.request
 import urllib.parse
 import base64
+import ast
+import datetime
+import urllib.parse
 import os
 import smtplib
 import ssl
 from email.message import EmailMessage
 from gradio_client import Client, handle_file
+from ddgs import DDGS
 
 import matplotlib
 matplotlib.use("Agg")
@@ -26,6 +30,109 @@ from fpdf import FPDF
 import pypandoc
 
 
+
+
+
+def current_time_ist() -> str:
+    return datetime.datetime.now(
+        datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    ).strftime("%A, %B %d, %Y at %I:%M:%S %p IST")
+
+
+def safe_calculate_math(expression: str) -> str:
+    if len(expression) > 200:
+        return "Math error: expression is too long."
+    try:
+        tree = ast.parse(expression, mode="eval")
+        allowed = (
+            ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp, ast.Add,
+            ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+            ast.USub, ast.UAdd, ast.Load,
+        )
+        if any(not isinstance(node, allowed) for node in ast.walk(tree)):
+            return "Error: only basic arithmetic operators and numbers are allowed."
+        if any(
+            isinstance(node, ast.Constant)
+            and (type(node.value) not in (int, float) or abs(node.value) > 10**100)
+            for node in ast.walk(tree)
+        ):
+            return "Error: only finite numeric constants are allowed."
+        if any(isinstance(node, ast.Pow) for node in ast.walk(tree)):
+            exponent = tree.body.right if isinstance(tree.body, ast.BinOp) and isinstance(tree.body.op, ast.Pow) else None
+            if exponent is None or not isinstance(exponent, ast.Constant) or abs(exponent.value) > 100:
+                return "Error: exponent is too large."
+        value = eval(compile(tree, "<math>", "eval"), {"__builtins__": {}}, {})
+        return str(value)
+    except Exception as error:
+        return f"Math error: {error}"
+
+
+def search_wikipedia_summary(topic: str) -> str:
+    headers = {"User-Agent": "YN12-Agent/1.0"}
+    try:
+        search_url = (
+            "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch="
+            + urllib.parse.quote(topic) + "&format=json&srlimit=1"
+        )
+        with urllib.request.urlopen(urllib.request.Request(search_url, headers=headers), timeout=10) as response:
+            hits = json.loads(response.read().decode("utf-8")).get("query", {}).get("search", [])
+        if not hits:
+            return f"No Wikipedia page found for '{topic}'."
+        title = hits[0]["title"].replace(" ", "_")
+        page_url = "https://en.wikipedia.org/api/rest_v1/page/summary/" + urllib.parse.quote(title)
+        with urllib.request.urlopen(urllib.request.Request(page_url, headers=headers), timeout=10) as response:
+            page = json.loads(response.read().decode("utf-8"))
+        return (
+            f"Title: {page.get('title', title)}\\nSummary: {page.get('extract', '')}\\n"
+            f"Link: {page.get('content_urls', {}).get('desktop', {}).get('page', '')}"
+        )
+    except Exception as error:
+        return f"Wikipedia error: {error}"
+
+
+def search_web_results(query: str) -> str:
+    try:
+        results = DDGS().text(query, max_results=5)
+        if not results:
+            return "No web results found."
+        return "\\n\\n".join(
+            f"- {item.get('title', '')}\\n  {item.get('body', '')}\\n  {item.get('href', '')}"
+            for item in results
+        )
+    except Exception as error:
+        return f"Web search error: {error}"
+
+
+def save_memory_in_vault(vault: dict, fact: str) -> str:
+    fact = fact.strip()[:2000]
+    memories = vault.setdefault("memories", [])
+    if fact and fact not in memories:
+        memories.append(fact)
+    return f"Remembered: {fact}"
+
+
+def search_chats_in_vault(vault: dict, current_chat_id: str, keyword: str = "") -> str:
+    keyword_lower = keyword.lower().strip()
+    matches = []
+    for chat_id, chat in reversed(list(vault.get("chats", {}).items())):
+        if chat_id == current_chat_id:
+            continue
+        messages = chat.get("messages", [])
+        conversation = "\\n".join(
+            f"{message.get('role', '').upper()}: {message.get('content', '')}"
+            for message in messages
+        )
+        if (
+            not keyword_lower
+            or keyword_lower in chat.get("title", "").lower()
+            or keyword_lower in conversation.lower()
+        ):
+            matches.append(
+                f"### {chat.get('title', 'Chat')} ({chat.get('updated', '')})\\n{conversation[:2500]}"
+            )
+        if len(matches) == 3:
+            break
+    return "\\n\\n---\\n\\n".join(matches) if matches else f"No past chats matched '{keyword}'."
 
 
 def run_ollama_tool_loop(
