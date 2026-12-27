@@ -334,7 +334,7 @@ def save_chat(chat_id: str, data: SaveChatInput, email: str = Depends(current_em
         })
 
     first_user = next((m["content"] for m in cleaned if m["role"] == "user" and m["content"]), "Saved Chat")
-    title = re.sub(r"\\s+", " ", first_user).strip()[:42]
+    title = re.sub(r"\s+", " ", first_user).strip()[:42]
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
     root = load_root_vault()
     vault = _user_vault(root, email)
@@ -405,7 +405,7 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
         raise
     except Exception as error:
         # Keep direct image/video requests usable when the optional Ollama endpoint is offline.
-        if data.mode == "chat" and re.search(r"\\b(video|animation|animate|mp4)\\b", prompt, re.I):
+        if data.mode == "chat" and re.search(r"\b(video|animation|animate|mp4)\b", prompt, re.I):
             agent._pending_user_images = user_images
             agent.messages = history + [{"role": "user", "content": prompt, "images": user_images}]
             agent.images, agent.videos, agent.tools_used = [], [], []
@@ -414,7 +414,7 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
                       "slate_title": agent.slate_title, "slate_content": agent.slate_content,
                       "messages": history + [{"role": "user", "content": prompt, "images": user_images},
                           {"role": "assistant", "content": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos}]}
-        elif data.mode == "chat" and re.search(r"\\b(image|picture|photo|illustration|wallpaper|artwork)\\b", prompt, re.I):
+        elif data.mode == "chat" and re.search(r"\b(image|picture|photo|illustration|wallpaper|artwork)\b", prompt, re.I):
             agent._pending_user_images = user_images
             agent.messages = history + [{"role": "user", "content": prompt, "images": user_images}]
             agent.images, agent.videos, agent.tools_used = [], [], []
