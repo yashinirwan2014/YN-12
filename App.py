@@ -55,9 +55,10 @@ def load_vault() -> dict:
     return {"memories": [], "chats": {}}
 
 def save_vault(vault: dict):
-        if st.session_state.get("current_user") and "root_vault" in st.session_state:
+    if st.session_state.get("current_user") and "root_vault" in st.session_state:
         st.session_state.root_vault["users"][st.session_state.current_user]["vault"] = vault
         vault = st.session_state.root_vault
+        
 
     url = st.secrets.get("APPS_SCRIPT_URL", "")
     secret = st.secrets.get("DRIVE_SECRET", "")
