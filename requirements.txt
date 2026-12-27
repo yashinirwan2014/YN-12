@@ -6,3 +6,5 @@ matplotlib
 pypandoc
 huggingface_hub
 pillow
+imageio[ffmpeg]
+numpy
