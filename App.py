@@ -175,7 +175,7 @@ def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
     pdf.set_x(pdf.l_margin)
     pdf.multi_cell(0, 10, title)
     pdf.ln(3)
-        for cid, cdata in reversed(list(chats.items())):
+    for cid, cdata in reversed(list(chats.items())):
         if cid == st.session_state.current_chat_id:
             continue
         convo_text = "\n".join(f"{m['role'].upper()}: {m['content']}" for m in cdata.get("messages", []))
