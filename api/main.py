@@ -328,7 +328,7 @@ def save_chat(chat_id: str, data: SaveChatInput, email: str = Depends(current_em
                 destination.append({
                     "b64": encoded,
                     "caption": str(item.get("caption", ""))[:300],
-                    "filename": str(item.get("filename", "attachment"))[:160],
+                    "filename": str(item.get("filename", "attachment"))[:160],\n                    "mime": str(item.get("mime", "image/jpeg"))[:80],
                 })
         cleaned.append({
             "role": role,
@@ -395,7 +395,7 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
                 raw = base64.b64decode(item.get("b64", ""), validate=True)
                 if len(raw) > 8 * 1024 * 1024:
                     raise HTTPException(status_code=413, detail="An image exceeds the 8 MB upload limit.")
-                user_images.append({"b64": item.get("b64", ""), "caption": str(item.get("name", "image"))[:160], "filename": str(item.get("name", "image.png"))[:160]})
+                user_images.append({"b64": item.get("b64", ""), "caption": str(item.get("name", "image"))[:160], "filename": str(item.get("name", "image.png"))[:160], "mime": "image/png"})
         if data.mode in ("image", "video"):
             agent._pending_user_images = user_images
             agent.images, agent.videos, agent.tools_used = [], [], []
