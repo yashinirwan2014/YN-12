@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from security import hash_password, verify_password
-from yn12_core import load_vault_from_drive, save_vault_to_drive
+from yn12_core import load_vault_from_drive, save_vault_to_drive, send_signup_confirmation, export_google_doc
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEBSITE_DIR = os.path.join(APP_DIR, "website")
@@ -160,41 +160,8 @@ def save_root_vault(vault: dict[str, Any]) -> None:
 
 
 def _send_welcome_email(name: str, recipient: str) -> bool:
-    required = ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL")
-    if any(not os.getenv(key, "").strip() for key in required):
-        return False
-    host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
-    port = int(os.getenv("SMTP_PORT", "465"))
-    username = os.getenv("SMTP_USERNAME", "").strip()
-    password = os.getenv("SMTP_PASSWORD", "").replace(" ", "").strip()
-    sender = os.getenv("SMTP_FROM_EMAIL", username).strip()
-    sender_name = os.getenv("SMTP_FROM_NAME", "YN-12").strip()
-    if sender.lower() != username.lower():
-        return False
-    message = EmailMessage()
-    message["Subject"] = "Your YN-12 account has been created"
-    message["From"] = f"{sender_name} <{sender}>"
-    message["To"] = recipient
-    message.set_content(
-        f"Hi {name},\n\nYour YN-12 account was created successfully. "
-        "You can now sign in using this email address and your chosen password.\n\n— YN-12"
-    )
-    try:
-        context = ssl.create_default_context()
-        if port == 465:
-            with smtplib.SMTP_SSL(host, port, context=context, timeout=20) as server:
-                server.login(username, password)
-                server.send_message(message)
-        else:
-            with smtplib.SMTP(host, port, timeout=20) as server:
-                server.ehlo()
-                server.starttls(context=context)
-                server.ehlo()
-                server.login(username, password)
-                server.send_message(message)
-        return True
-    except Exception:
-        return False
+    sent, _message = send_signup_confirmation(name, recipient, dict(os.environ))
+    return sent
 
 
 def current_email(request: Request) -> str:
@@ -648,22 +615,16 @@ def export_slate_google_docs(chat_id: str, email: str = Depends(current_email)):
     chat = _user_vault(root, email)["chats"].get(chat_id)
     if not chat or not chat.get("slate_content", "").strip():
         raise HTTPException(status_code=404, detail="Slate is empty.")
-    url = _env("APPS_SCRIPT_URL")
-    secret = _env("DRIVE_SECRET")
-    if not url or not secret:
-        raise HTTPException(status_code=503, detail="Google Docs export is not configured.")
-    from api.agent import build_docx_bytes
-    payload = json.dumps({"secret": secret, "title": chat.get("slate_title", "YN-12 Slate"),
-                          "docx_base64": base64.b64encode(build_docx_bytes(chat.get("slate_title", "YN-12 Slate"), chat["slate_content"])).decode()}).encode()
-    request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            result = json.loads(response.read().decode())
+        url = export_google_doc(
+            chat.get("slate_title", "YN-12 Slate"),
+            chat["slate_content"],
+            _env("APPS_SCRIPT_URL"),
+            _env("DRIVE_SECRET"),
+        )
     except Exception as error:
         raise HTTPException(status_code=502, detail="Google Docs export failed.") from error
-    if not result.get("url"):
-        raise HTTPException(status_code=502, detail=result.get("error", "Google Docs export failed."))
-    return {"url": result["url"]}
+    return {"url": url}
 
 
 @app.get("/api/chats/{chat_id}")
