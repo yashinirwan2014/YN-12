@@ -251,7 +251,7 @@ class YN12Agent:
         self.tools_used.append("🎨 YN-12 Vision (Cloudflare FLUX)")
         try:
             raw = self._cloudflare_image(detailed_prompt)
-            self.images.append({"b64": base64.b64encode(raw).decode(), "caption": detailed_prompt[:140], "filename": "yn12_image.png"})
+            self.images.append({"b64": base64.b64encode(raw).decode(), "caption": detailed_prompt[:140], "filename": "yn12_image.png", "mime": "image/png"})
             return "Image generated successfully and attached to the response."
         except Exception as error:
             return f"Image generation failed: {error}"
@@ -308,10 +308,10 @@ class YN12Agent:
             created = False
             if image is None:
                 image = self._cloudflare_image("Cinematic opening frame for this short video: " + scene_prompt[:1400] + ". No text.")
-                self.images.append({"b64": base64.b64encode(image).decode(), "caption": "Starting frame for Wan 2.2 video", "filename": "yn12_video_frame.png"})
+                self.images.append({"b64": base64.b64encode(image).decode(), "caption": "Starting frame for Wan 2.2 video", "filename": "yn12_video_frame.png", "mime": "image/png"})
                 created = True
             video = self._wan_video(image, scene_prompt)
-            self.videos.append({"b64": base64.b64encode(video).decode(), "caption": scene_prompt[:120], "filename": "yn12_video.mp4"})
+            self.videos.append({"b64": base64.b64encode(video).decode(), "caption": scene_prompt[:120], "filename": "yn12_video.mp4", "mime": "video/mp4"})
             return "Video generated with Wan 2.2" + (" using a FLUX starting frame." if created else " from your reference image.")
         except Exception as error:
             return f"Hugging Face Wan 2.2 video generation failed: {error}"
@@ -374,7 +374,7 @@ class YN12Agent:
                 scan = scan.filter(ImageFilter.UnsharpMask(radius=1.5, percent=135, threshold=3))
                 encoded = base64.b64encode(scan.tobytes() if False else self._png_bytes(scan)).decode()
                 images.append(encoded)
-                self._pending_user_images.append({"b64": base64.b64encode(original.getvalue()).decode(), "caption": name, "filename": name})
+                self._pending_user_images.append({"b64": base64.b64encode(original.getvalue()).decode(), "caption": name, "filename": name, "mime": "image/png"})
             elif mime == "application/pdf" or name.lower().endswith(".pdf"):
                 text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
                 user_content += f"\n\n[Extracted PDF: {name}]\n{text[:50000]}"
