@@ -357,14 +357,10 @@ def _replace_image_placeholder(value, image_name: str):
 
 def _comfyui_generate(prompt_text: str, kind: str, reference_image: bytes | None = None) -> tuple[bytes, str]:
     """Run the shared YN-12 ComfyUI workflow engine."""
-    workflow = _replace_prompt_placeholder(_load_workflow(kind), prompt_text)
-    if reference_image:
-        image_name = _comfyui_upload_image(reference_image)
-        if not image_name:
-            raise RuntimeError("ComfyUI did not accept the reference image.")
-        workflow = _replace_image_placeholder(workflow, image_name)
+    workflow = _load_workflow(kind)
     data, filename, _category = run_workflow(
-        kind, prompt_text, workflow, reference_image=None, base_url=_comfyui_base()
+        kind, prompt_text, workflow, reference_image=reference_image,
+        base_url=_comfyui_base(),
     )
     return data, filename
 
