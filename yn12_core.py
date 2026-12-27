@@ -10,6 +10,12 @@ import re
 import tempfile
 import json
 import urllib.request
+import base64
+import os
+import smtplib
+import ssl
+from email.message import EmailMessage
+from gradio_client import Client, handle_file
 
 import matplotlib
 matplotlib.use("Agg")
@@ -17,6 +23,125 @@ import matplotlib.pyplot as plt
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from fpdf import FPDF
 import pypandoc
+
+
+
+def send_signup_confirmation(name: str, recipient: str, config: dict) -> tuple[bool, str]:
+    """Send YN-12's account-created email using explicit SMTP configuration."""
+    required = ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL")
+    missing = [key for key in required if not str(config.get(key, "")).strip()]
+    if missing:
+        return False, "Email sending is not configured."
+    host = str(config.get("SMTP_HOST", "smtp.gmail.com")).strip()
+    port = int(config.get("SMTP_PORT", 465))
+    username = str(config.get("SMTP_USERNAME", "")).strip()
+    password = str(config.get("SMTP_PASSWORD", "")).replace(" ", "").replace("\\n", "").strip()
+    sender = str(config.get("SMTP_FROM_EMAIL", username)).strip()
+    sender_name = str(config.get("SMTP_FROM_NAME", "YN-12")).strip()
+    if sender.lower() != username.lower():
+        return False, "SMTP_FROM_EMAIL should match SMTP_USERNAME for Gmail SMTP."
+    message = EmailMessage()
+    message["Subject"] = "Your YN-12 account has been created"
+    message["From"] = f"{sender_name} <{sender}>"
+    message["To"] = recipient
+    message.set_content(
+        f"Hi {name},\\n\\nYour YN-12 account was created successfully. "
+        "You can now sign in using this email address and the password you chose during sign-up.\\n\\n"
+        "If you did not create this account, you can ignore this email.\\n\\n— YN-12"
+    )
+    try:
+        context = ssl.create_default_context()
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, context=context, timeout=20) as server:
+                server.login(username, password)
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(host, port, timeout=20) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                server.login(username, password)
+                server.send_message(message)
+        return True, "Confirmation email sent."
+    except Exception as error:
+        return False, f"Account created, but the confirmation email could not be sent: {error}"
+
+
+def export_google_doc(title: str, markdown_content: str, apps_script_url: str, drive_secret: str) -> str:
+    """Export Slate through the original YN-12 Apps Script DOCX-to-Google-Docs bridge."""
+    if not apps_script_url or not drive_secret:
+        raise RuntimeError("Google Docs export is not configured.")
+    docx_bytes = build_docx_bytes(title, markdown_content)
+    payload = json.dumps({
+        "secret": drive_secret,
+        "title": title,
+        "docx_base64": base64.b64encode(docx_bytes).decode("utf-8"),
+    }).encode("utf-8")
+    request = urllib.request.Request(apps_script_url, data=payload, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    if not result.get("url"):
+        raise RuntimeError(result.get("error", "Google Docs export failed."))
+    return result["url"]
+
+
+def cloudflare_flux_image(prompt: str, account_id: str, api_token: str) -> bytes:
+    """Generate an image using the original YN-12 Cloudflare FLUX configuration."""
+    if not account_id or not api_token:
+        raise RuntimeError("Cloudflare image generation is not configured.")
+    endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    payload = json.dumps({"prompt": prompt[:2048], "steps": 8}).encode("utf-8")
+    request = urllib.request.Request(endpoint, data=payload, headers={
+        "Authorization": f"Bearer {api_token}", "Content-Type": "application/json"
+    }, method="POST")
+    with urllib.request.urlopen(request, timeout=180) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    image = result.get("result", {}).get("image") if result.get("success") else None
+    if not image:
+        raise RuntimeError(str(result.get("errors") or result.get("messages") or "Cloudflare returned no image."))
+    return base64.b64decode(image)
+
+
+def wan22_image_to_video(image_bytes: bytes, prompt: str, space: str, token: str = "") -> bytes:
+    """Run the original YN-12 Wan 2.2 public Space image-to-video workflow."""
+    client = Client(space or "zerogpu-aoti/wan2-2-fp8da-aoti-faster", token=token or None, verbose=False)
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as image_file:
+        image_file.write(image_bytes)
+        image_path = image_file.name
+    try:
+        job = client.submit(
+            input_image=handle_file(image_path), prompt=prompt[:2000], steps=4,
+            duration_seconds=2.0, guidance_scale=1.0, guidance_scale_2=1.0,
+            seed=42, randomize_seed=True, api_name="/generate_video",
+        )
+        result = job.result()
+    finally:
+        try:
+            os.remove(image_path)
+        except OSError:
+            pass
+    item = result[0] if isinstance(result, (tuple, list)) else result
+    if isinstance(item, dict):
+        local_path, remote_url = item.get("path"), item.get("url")
+        if local_path and os.path.isfile(local_path):
+            with open(local_path, "rb") as handle:
+                data = handle.read()
+        elif remote_url:
+            with urllib.request.urlopen(remote_url, timeout=180) as response:
+                data = response.read()
+        else:
+            raise RuntimeError("Wan 2.2 returned an unrecognized video result.")
+    elif isinstance(item, str) and os.path.isfile(item):
+        with open(item, "rb") as handle:
+            data = handle.read()
+    elif isinstance(item, str) and item.startswith(("http://", "https://")):
+        with urllib.request.urlopen(item, timeout=180) as response:
+            data = response.read()
+    else:
+        raise RuntimeError("Wan 2.2 returned an unrecognized video result.")
+    if not data:
+        raise RuntimeError("Wan 2.2 returned an empty video.")
+    return data
 
 
 def load_vault_from_drive(apps_script_url: str, drive_secret: str) -> dict:
