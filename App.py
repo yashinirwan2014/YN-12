@@ -86,21 +86,26 @@ def send_signup_email(name: str, recipient: str) -> tuple[bool, str]:
 # PERMANENT GOOGLE DRIVE VAULT (CHATS + MEMORY)
 # ==========================================
 def load_vault() -> dict:
-    url = st.secrets.get("APPS_SCRIPT_URL", "")
-    secret = st.secrets.get("DRIVE_SECRET", "")
-    if url and secret:
-        try:
-            payload = json.dumps({"secret": secret, "action": "load_vault"}).encode("utf-8")
-            req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                if isinstance(data, dict):
-                    data.setdefault("memories", [])
-                    data.setdefault("chats", {})
-                    return data
-        except Exception:
-            pass
-    return {"memories": [], "chats": {}}
+    url = str(st.secrets.get("APPS_SCRIPT_URL", "")).strip()
+    secret = str(st.secrets.get("DRIVE_SECRET", "")).strip()
+    if not url or not secret:
+        st.session_state["vault_sync_status"] = "not_configured"
+        return {"memories": [], "chats": {}}
+    try:
+        payload = json.dumps({"secret": secret, "action": "load_vault"}).encode("utf-8")
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Google Apps Script returned an unexpected vault response.")
+        data.setdefault("memories", [])
+        data.setdefault("chats", {})
+        data.setdefault("users", {})
+        st.session_state["vault_sync_status"] = "synced"
+        return data
+    except Exception as error:
+        st.session_state["vault_sync_status"] = f"error: {error}"
+        return {"memories": [], "chats": {}, "users": {}}
 
 def save_vault(vault: dict) -> bool:
     """Persist the root account vault and expose sync failures instead of hiding them."""
@@ -972,12 +977,17 @@ with st.sidebar:
             st.session_state.agent = create_agent(st.session_state.messages)
             st.rerun()
 
-top1, top2 = st.columns([5.5, 1.5])
+top1, top2, top3 = st.columns([5.2, 1.5, 1.2])
 with top1:
     st.title("⚡ YN-12")
 with top2:
-    if st.button("📋 Toggle Slate", use_container_width=True):
+    if st.button("📋 Slate", use_container_width=True):
         st.session_state.slate_open = not st.session_state.slate_open
+        st.rerun()
+with top3:
+    if st.button("🚪 Logout", use_container_width=True, key="topbar_logout"):
+        for key in ["current_user", "vault", "messages", "agent"]:
+            st.session_state.pop(key, None)
         st.rerun()
 
 if st.session_state.slate_open:
