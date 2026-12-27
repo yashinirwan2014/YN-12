@@ -343,12 +343,15 @@ def save_chat(chat_id: str, data: SaveChatInput, email: str = Depends(current_em
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
     root = load_root_vault()
     vault = _user_vault(root, email)
+    existing = vault["chats"].get(chat_id, {})
     vault["chats"][chat_id] = {
         "title": title,
         "updated": now.strftime("%b %d, %I:%M %p"),
         "messages": cleaned,
         "slate_title": data.slate_title,
         "slate_content": data.slate_content,
+        "workspace_kind": existing.get("workspace_kind", ""),
+        "workspace_code": existing.get("workspace_code", ""),
     }
     while len(vault["chats"]) > MAX_CHAT_COUNT:
         del vault["chats"][next(iter(vault["chats"]))]
