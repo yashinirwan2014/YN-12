@@ -704,11 +704,21 @@ $("signupForm").addEventListener("submit", async (event) => {
 });
 
 document.querySelectorAll("[data-auth-tab]").forEach((button) => button.addEventListener("click", () => setAuthTab(button.dataset.authTab)));
-$("logoutButton").onclick = async () => {
-  try { await api("/api/auth/logout", {method:"POST"}); } catch {}
-  authenticated = false; conversations = []; current = []; currentChatId = "";
-  renderHistory(); showAuth(true); setAuthTab("login");
+const performLogout = async () => {
+  const buttons = [$("logoutButton"), $("topbarLogoutButton")].filter(Boolean);
+  buttons.forEach((button) => { button.disabled = true; });
+  try {
+    await api("/api/auth/logout", {method:"POST"});
+    authenticated = false; conversations = []; current = []; currentChatId = "";
+    renderHistory(); showAuth(true); setAuthTab("login");
+  } catch (error) {
+    $("connectionNote").textContent = "Could not log out: " + error.message;
+  } finally {
+    buttons.forEach((button) => { button.disabled = false; });
+  }
 };
+$("logoutButton").onclick = performLogout;
+$("topbarLogoutButton").onclick = performLogout;
 $("memoryForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const fact = $("memoryInput").value.trim();
