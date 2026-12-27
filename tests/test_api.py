@@ -177,7 +177,9 @@ class WebsiteAuthApiTests(unittest.TestCase):
             self.assertIn("word/document.xml", archive.namelist())
             document_xml = archive.read("word/document.xml")
             self.assertIn(b"Notes", document_xml)
-            self.assertIn(b"E=mc", document_xml)
+            self.assertIn(b"<m:oMath>", document_xml)
+            self.assertIn(b"<m:t>E</m:t>", document_xml)
+            self.assertIn(b"<m:t>c</m:t>", document_xml)
 
     def test_python_and_website_workspace_persistence(self):
         self.client.post("/api/auth/signup", json={
