@@ -176,7 +176,10 @@ class YN12Agent:
         for item in self.messages[-40:]:
             role = item.get("role")
             if role in ("user", "assistant") and item.get("content"):
-                history.append({"role": role, "content": item["content"]})
+                history_item = {"role": role, "content": item["content"]}
+                if role == "user" and item.get("images"):
+                    history_item["images"] = item["images"]
+                history.append(history_item)
         user_content = prompt
         images = []
         for item in attachments:
