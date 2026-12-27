@@ -1,26 +1,25 @@
-"""Shared YN-12 document and image-processing functions.
+"""Shared YN-12 backend services used by both the Streamlit and website interfaces.
 
-These implementations are extracted from the original Streamlit application.
-Both App.py and the website API import this module so document output is produced
-by one implementation rather than separate copies.
+The Streamlit UI and website API are adapters around these common services:
+vault persistence, document export, media providers, tool execution, and
+shared utility operations.
 """
+import ast
+import base64
+import datetime
 import io
+import json
 import os
 import re
-import tempfile
-import json
-import urllib.request
-import urllib.parse
-import base64
-import ast
-import datetime
-import urllib.parse
-import os
 import smtplib
 import ssl
+import tempfile
+import urllib.parse
+import urllib.request
 from email.message import EmailMessage
-from gradio_client import Client, handle_file
+
 from ddgs import DDGS
+from gradio_client import Client, handle_file
 
 import matplotlib
 matplotlib.use("Agg")
