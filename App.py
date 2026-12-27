@@ -694,7 +694,7 @@ with col_chat:
                             mime="image/png",
                             key=f"img_dl_{i}_{idx_img}",
                         )
-               for idx_vid, vid_info in enumerate(msg.get("videos", [])):
+                for idx_vid, vid_info in enumerate(msg.get("videos", [])):
                 st.video(vid_info["bytes"])
                 st.download_button(
                     label="⬇ Download MP4 Video",
