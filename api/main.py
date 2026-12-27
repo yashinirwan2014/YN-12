@@ -280,11 +280,32 @@ def get_vault(email: str = Depends(current_email)):
     root = load_root_vault()
     vault = _user_vault(root, email)
     chats = vault.get("chats", {})
+    def _updated_sort_key(item):
+        value = item.get("updated_at", "")
+        if value:
+            try:
+                return datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+            except (TypeError, ValueError):
+                pass
+        legacy = item.get("updated", "")
+        try:
+            parsed = datetime.datetime.strptime(legacy, "%b %d, %I:%M %p")
+            parsed = parsed.replace(year=datetime.datetime.now().year)
+            return parsed.timestamp()
+        except (TypeError, ValueError):
+            return 0
+
     summaries = [
-        {"id": chat_id, "title": item.get("title", "Chat"), "updated": item.get("updated", "")}
+        {
+            "id": chat_id,
+            "title": item.get("title", "Chat"),
+            "updated": item.get("updated", ""),
+            "updated_at": item.get("updated_at", ""),
+        }
         for chat_id, item in chats.items()
     ]
-    return {"memories": vault.get("memories", []), "chats": summaries[-MAX_CHAT_COUNT:]}
+    summaries.sort(key=_updated_sort_key, reverse=True)
+    return {"memories": vault.get("memories", []), "chats": summaries[:MAX_CHAT_COUNT]}
 
 
 @app.post("/api/memories")
@@ -360,6 +381,7 @@ def save_chat(chat_id: str, data: SaveChatInput, email: str = Depends(current_em
     vault["chats"][chat_id] = {
         "title": title,
         "updated": now.strftime("%b %d, %I:%M %p"),
+        "updated_at": now.isoformat(),
         "messages": cleaned,
         "slate_title": data.slate_title,
         "slate_content": data.slate_content,
@@ -513,7 +535,9 @@ def save_workspace(chat_id: str, data: WorkspaceInput, email: str = Depends(curr
     })
     chat["workspace_kind"] = data.kind
     chat["workspace_code"] = data.code
-    chat["updated"] = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).strftime("%b %d, %I:%M %p")
+    updated_now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
+    chat["updated"] = updated_now.strftime("%b %d, %I:%M %p")
+    chat["updated_at"] = updated_now.isoformat()
     save_root_vault(root)
     return {"ok": True}
 
