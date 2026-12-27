@@ -178,6 +178,14 @@ def _hash_pw(pw: str) -> str:
 
 if not st.session_state.current_user:
     st.title("⚡ Welcome to YN-12")
+    # Keep signup feedback visible after a rerun, including slow SMTP/Drive requests.
+    signup_notice = st.session_state.pop("signup_notice", None)
+    if signup_notice:
+        if signup_notice.get("sent"):
+            st.success(signup_notice.get("message", "Account created and welcome email sent."))
+        else:
+            st.warning(signup_notice.get("message", "Account created, but the welcome email was not sent."))
+            st.caption("Your account can still be used. Check the SMTP settings and app logs for the delivery error.")
     tab_login, tab_signup = st.tabs(["🔐 Login", "✨ Create Account"])
 
     with tab_login:
@@ -214,13 +222,14 @@ if not st.session_state.current_user:
                         "password": _hash_pw(new_p),
                         "vault": {"memories": [], "chats": {}},
                     }
-                    save_vault(st.session_state.root_vault)
+                    # Attempt delivery and preserve the exact result across the rerun.
                     email_sent, email_status = send_signup_email(new_name, new_email)
-                    if email_sent:
-                        st.success(f"Account created! {email_status} Check your inbox, then sign in.")
-                    else:
-                        st.warning(f"Account created successfully. {email_status}")
-                        st.info("You can still sign in. Email delivery needs the SMTP settings listed in the README.")
+                    save_vault(st.session_state.root_vault)
+                    st.session_state.signup_notice = {
+                        "sent": email_sent,
+                        "message": f"Account created. {email_status}",
+                    }
+                    st.rerun()
     st.stop()
     
 defaults = {
