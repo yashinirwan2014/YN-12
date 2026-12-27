@@ -10,14 +10,14 @@ A capability is complete on the website only after its backend, interface, error
 
 | Existing Streamlit capability | Website status | Required behaviour |
 |---|---|---|
-| Account creation | API implemented; website UI not connected | Name, email and password validation; create account in the same user vault |
-| Login and logout | API implemented; website UI not connected | Secure session handling; logout invalidates the session |
-| Signup email | API implemented when SMTP environment variables are configured; website UI not connected | Keep the existing SMTP welcome-email behaviour and show delivery status |
+| Account creation | API and website signup form implemented; end-to-end deployment test pending | Name, email and password validation; create account in the same user vault |
+| Login and logout | API and website login/logout controls implemented; end-to-end deployment test pending | Secure session handling; logout invalidates the session |
+| Signup email | API sends welcome email when SMTP environment variables are configured; website reports delivery status | Keep the existing SMTP welcome-email behaviour and show delivery status |
 | Password security | API uses the shared PBKDF2 helper and legacy-hash upgrade; website UI not connected | Preserve PBKDF2 password hashing and legacy-hash upgrade behaviour; never send stored hashes to the browser |
-| Multi-user Google Drive vault | API vault adapter implemented; requires server environment configuration; website UI not connected | Keep user data isolated and use the existing Drive vault as the source of truth |
-| Saved chat history | API save/load/delete routes implemented; website UI not connected | Load, create, save and delete chats; preserve titles and messages |
+| Multi-user Google Drive vault | API adapter implemented; requires server environment configuration; website loads the signed-in user's vault | Keep user data isolated and use the existing Drive vault as the source of truth |
+| Saved chat history | API save/load/delete routes implemented; website can list, open and delete chats; new chat saving awaits chat API integration | Load, create, save and delete chats; preserve titles and messages |
 | Image/video attachments in saved chats | Not implemented | Restore and download media attachments with the correct chat |
-| Long-term memory | API view/add/delete routes implemented; website UI not connected | View, manually add, and use conversationally saved memories |
+| Long-term memory | API and website list/add/delete controls implemented; deployment test pending | View, manually add, and use conversationally saved memories |
 | Search past chats | Not implemented | Search a user's own saved conversations only |
 | Ollama-compatible chat | Not implemented | Use configured endpoint, model and optional bearer authentication through the server |
 | Ollama connection diagnostics | Not implemented | Show endpoint availability and model details without exposing credentials |
