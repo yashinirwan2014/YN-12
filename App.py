@@ -2,6 +2,8 @@ import base64
 import datetime
 import io
 import hashlib
+import inspect
+import time
 import imageio.v3 as iio
 import numpy as np
 import json
@@ -19,18 +21,11 @@ from fpdf import FPDF
 import pypandoc
 import streamlit as st
 from ddgs import DDGS
-from google import genai
-from google.genai import types
-from huggingface_hub import InferenceClient
+from pypdf import PdfReader
 
 st.set_page_config(page_title="YN-12", page_icon="⚡", layout="wide")
 
-if "GEMINI_API_KEY" not in st.secrets:
-    st.error("⚠️ Missing GEMINI_API_KEY in Streamlit Secrets!")
-    st.stop()
-
-client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-
+# YN-12 uses local Ollama inference; no hosted model API key is required.
 def ist_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
 
@@ -394,85 +389,88 @@ def export_slate_to_google_docs() -> str:
         st.session_state.last_doc_url = res
         return f"Created live Google Doc: {res}"
     return res
-def _cf_flux_image(prompt_text: str) -> bytes:
-    cf_account = st.secrets.get("CF_ACCOUNT_ID", "")
-    cf_token = st.secrets.get("CF_API_TOKEN", "")
-    if not cf_account or not cf_token:
-        raise ValueError("Missing CF_ACCOUNT_ID or CF_API_TOKEN in Streamlit Secrets!")
-    url = f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-    payload = json.dumps({"prompt": prompt_text, "steps": 6}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {cf_token}",
-            "Content-Type": "application/json",
-            "User-Agent": "YN12-Agent/1.0",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    if not data.get("success"):
-        raise RuntimeError(str(data.get("errors", "Cloudflare AI error")))
-    return base64.b64decode(data["result"]["image"])
+def _comfyui_base() -> str:
+    return st.session_state.get("comfyui_url", "http://127.0.0.1:8188").rstrip("/")
+
+def _load_workflow(kind: str) -> dict:
+    raw = st.session_state.get(f"{kind}_workflow_json")
+    if not raw:
+        raise ValueError(f"Upload a local ComfyUI {kind} API workflow in the sidebar first.")
+    return json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+
+def _replace_prompt_placeholder(value, prompt: str):
+    if isinstance(value, dict):
+        return {k: _replace_prompt_placeholder(v, prompt) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_replace_prompt_placeholder(v, prompt) for v in value]
+    if isinstance(value, str):
+        return value.replace("__PROMPT__", prompt)
+    return value
+
+def _comfyui_generate(prompt_text: str, kind: str) -> tuple[bytes, str]:
+    workflow = _replace_prompt_placeholder(_load_workflow(kind), prompt_text)
+    base = _comfyui_base()
+    payload = json.dumps({"prompt": workflow, "client_id": "yn12-local"}).encode("utf-8")
+    req = urllib.request.Request(f"{base}/prompt", data=payload, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as response:
+        queued = json.loads(response.read().decode("utf-8"))
+    prompt_id = queued.get("prompt_id")
+    if not prompt_id:
+        raise RuntimeError(f"ComfyUI did not return a prompt_id: {queued}")
+    deadline = time.time() + 1800
+    while time.time() < deadline:
+        time.sleep(2)
+        with urllib.request.urlopen(f"{base}/history/{prompt_id}", timeout=30) as response:
+            history = json.loads(response.read().decode("utf-8"))
+        record = history.get(prompt_id, {})
+        files = []
+        for node_output in record.get("outputs", {}).values():
+            for category in ("videos", "gifs", "images"):
+                for item in node_output.get(category, []):
+                    files.append((item, category))
+        if files:
+            preferred = ("videos", "gifs", "images") if kind == "video" else ("images", "gifs", "videos")
+            files.sort(key=lambda pair: preferred.index(pair[1]))
+            item, category = files[0]
+            query = urllib.parse.urlencode({"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
+            with urllib.request.urlopen(f"{base}/view?{query}", timeout=120) as response:
+                return response.read(), item["filename"]
+        if record.get("status", {}).get("status_str") == "error":
+            raise RuntimeError("ComfyUI workflow failed. Check the local ComfyUI console.")
+    raise TimeoutError("ComfyUI did not finish within 30 minutes.")
 
 def generate_image(detailed_prompt: str, aspect_ratio: str = "square") -> str:
-    """Generates an HD AI image from scratch using Cloudflare Workers AI (FLUX.1-schnell)."""
-    st.session_state.tools_used.append("🎨 YN-12 Vision (FLUX.1)")
+    """Generates an image locally through the user's ComfyUI image workflow."""
+    st.session_state.tools_used.append("🎨 YN-12 Vision (Local ComfyUI)")
     try:
-        img_bytes = _cf_flux_image(detailed_prompt)
-        st.session_state.turn_images.append({
-            "bytes": img_bytes,
-            "caption": detailed_prompt[:140] + ("..." if len(detailed_prompt) > 140 else ""),
-            "filename": f"yn12_art_{len(st.session_state.messages)}.png",
-        })
-        return "Image generated and displayed to the user!"
+        data, filename = _comfyui_generate(detailed_prompt, "image")
+        st.session_state.turn_images.append({"bytes": data, "caption": detailed_prompt[:140], "filename": f"yn12_art_{os.path.basename(filename)}"})
+        return "Local image generation completed and displayed."
     except Exception as e:
-        return f"Image generation failed: {e}"
+        return f"Local image generation failed: {e}"
 
 def generate_similar_image(instruction_and_style_prompt: str) -> str:
-    """Generates a new image inspired by the user's uploaded Pinterest/reference photo."""
-    st.session_state.tools_used.append("🖼️ Style-Match (Ref -> FLUX)")
+    """Creates an image remix locally through the ComfyUI image workflow."""
+    st.session_state.tools_used.append("🖼️ Local Style-Match (ComfyUI)")
     try:
-        img_bytes = _cf_flux_image(instruction_and_style_prompt)
-        st.session_state.turn_images.append({
-            "bytes": img_bytes,
-            "caption": f"[Style-Cloned FLUX.1] {instruction_and_style_prompt[:120]}",
-            "filename": f"yn12_remix_{len(st.session_state.messages)}.png",
-        })
-        return "Created inspired image and displayed it!"
+        data, filename = _comfyui_generate(instruction_and_style_prompt, "image")
+        st.session_state.turn_images.append({"bytes": data, "caption": instruction_and_style_prompt[:120], "filename": f"yn12_remix_{os.path.basename(filename)}"})
+        return "Local image remix completed and displayed."
     except Exception as e:
-        return f"Image remix failed: {e}"
+        return f"Local image remix failed: {e}"
 
 def generate_video(scene_prompt: str) -> str:
-    """Generates a free 4-second animated AI video (MP4) using Cloudflare FLUX.1 keyframes."""
-    st.session_state.tools_used.append("🎬 YN-12 Motion (Free CF Video)")
+    """Generates a real local video through a compatible ComfyUI video workflow."""
+    st.session_state.tools_used.append("🎬 YN-12 Motion (Local ComfyUI)")
     try:
-        shots = [
-            f"{scene_prompt}, wide establishing shot, cinematic lighting",
-            f"{scene_prompt}, medium shot, dynamic movement, cinematic lighting",
-            f"{scene_prompt}, closer angle, dramatic motion, cinematic lighting",
-            f"{scene_prompt}, dramatic close-up finish, cinematic lighting",
-        ]
-        frames = []
-        for shot in shots:
-            raw_bytes = _cf_flux_image(shot)
-            img = Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((512, 512))
-            arr = np.array(img)
-            for _ in range(12):
-                frames.append(arr)
-
-        vid_buf = io.BytesIO()
-        iio.imwrite(vid_buf, frames, fps=12, format_hint=".mp4")
-        st.session_state.turn_videos.append({
-            "bytes": vid_buf.getvalue(),
-            "caption": scene_prompt[:120],
-            "filename": f"yn12_video_{len(st.session_state.messages)}.mp4",
-        })
-        return "Free AI video generated and displayed to the user!"
+        data, filename = _comfyui_generate(scene_prompt, "video")
+        if os.path.splitext(filename)[1].lower() not in (".mp4", ".webm", ".mov"):
+            return "The ComfyUI workflow did not return MP4/WebM/MOV. Configure its video output node to save MP4."
+        st.session_state.turn_videos.append({"bytes": data, "caption": scene_prompt[:120], "filename": f"yn12_video_{len(st.session_state.messages)}.mp4"})
+        return "Local AI video generated and displayed."
     except Exception as e:
-        return f"Video generation failed: {e}"
-        
+        return f"Local video generation failed: {e}"
+
 def save_memory(fact: str) -> str:
     """Saves an important personal fact, goal, preference, or key takeaway into YN-12's permanent cross-chat memory."""
     st.session_state.tools_used.append("🧠 Saved Memory")
@@ -500,62 +498,98 @@ def search_past_chats(keyword: str = "") -> str:
             break
     return "\n\n---\n\n".join(matches) if matches else f"No past chats matched '{keyword}'."
 
+def _tool_schema(fn) -> dict:
+    signature = inspect.signature(fn)
+    properties, required = {}, []
+    for name, param in signature.parameters.items():
+        annotation = param.annotation
+        kind = "integer" if annotation is int else "number" if annotation is float else "boolean" if annotation is bool else "string"
+        properties[name] = {"type": kind}
+        if param.default is inspect.Parameter.empty:
+            required.append(name)
+    return {"type": "function", "function": {"name": fn.__name__, "description": inspect.getdoc(fn) or fn.__name__, "parameters": {"type": "object", "properties": properties, "required": required}}}
+
+class LocalOllamaChat:
+    """Ollama chat client with local tool execution and image support."""
+    def __init__(self, system_prompt: str, tool_functions: list, history: list | None = None):
+        self.tool_functions = {fn.__name__: fn for fn in tool_functions}
+        self.tools = [_tool_schema(fn) for fn in tool_functions]
+        self.messages = [{"role": "system", "content": system_prompt}]
+        if history:
+            for item in history:
+                content = item.get("content", "").strip()
+                if content:
+                    self.messages.append({"role": "user" if item.get("role") == "user" else "assistant", "content": content})
+
+    def send_message(self, parts):
+        text_parts, images = [], []
+        for part in parts:
+            if isinstance(part, dict) and part.get("image"):
+                images.append(part["image"])
+            elif isinstance(part, str):
+                text_parts.append(part)
+        user_message = {"role": "user", "content": "\n".join(text_parts)}
+        if images:
+            user_message["images"] = images
+        self.messages.append(user_message)
+        base = st.session_state.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
+        model = st.session_state.get("ollama_model", "qwen3-vl:8b")
+        for _ in range(8):
+            payload = {"model": model, "messages": self.messages, "tools": self.tools, "stream": False, "options": {"temperature": 0.6}}
+            request = urllib.request.Request(f"{base}/api/chat", data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=600) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            message = result.get("message", {})
+            self.messages.append(message)
+            calls = message.get("tool_calls", [])
+            if not calls:
+                return type("LocalResponse", (), {"text": message.get("content", "")})()
+            for call in calls:
+                function = call.get("function", {})
+                name, args = function.get("name", ""), function.get("arguments", {}) or {}
+                target = self.tool_functions.get(name)
+                try:
+                    output = str(target(**args)) if target else f"Tool not found: {name}"
+                except Exception as error:
+                    output = f"Tool error: {error}"
+                self.messages.append({"role": "tool", "tool_name": name, "content": output})
+        raise RuntimeError("Local model exceeded the tool-call limit for one turn.")
+
 def create_agent(past_messages: list | None = None):
     memories = st.session_state.vault.get("memories", [])
-    recent_titles = [
-        f"- {c.get('title')} ({c.get('updated')})"
-        for c in list(st.session_state.vault.get("chats", {}).values())[-8:]
-    ]
+    recent_titles = [f"- {c.get('title')} ({c.get('updated')})" for c in list(st.session_state.vault.get("chats", {}).values())[-8:]]
     mem_block = "\n".join(f"- {m}" for m in memories) if memories else "None saved yet."
     chat_block = "\n".join(recent_titles) if recent_titles else "None yet."
-
-    config = types.GenerateContentConfig(
-        system_instruction=(
-            "You are YN-12, an ultra-capable multimodal AI agent built by a 12th grader.\n"
-            f"USER'S LONG-TERM MEMORY:\n{mem_block}\n\n"
-            f"USER'S SAVED PAST CHATS:\n{chat_block}\n\n"
-            "RULES:\n"
-            "1. MEMORY & PAST CHATS: If the user tells you something important or says 'remember this', call `save_memory`. "
-            "If they ask about a previous chat in a new chat, call `search_past_chats`!\n"
-            "2. IMAGE SOLVING: Transcribe handwritten/textbook Math/Physics/Chem questions carefully first, then solve step-by-step with LaTeX.\n"
-            "3. PINTEREST REMIX: Analyze the uploaded image style/lighting/composition and call `generate_similar_image`.\n"
-            "4. TEXT-TO-IMAGE: Expand ideas into rich cinematic prompts and call `generate_image`.\n"
-            "5. DOCUMENTS: Use `open_slate` for study sheets/PDFs and `export_slate_to_google_docs` for Google Docs.\n"
-            "6. WEB RESEARCH: Use `search_web` or `search_wikipedia` for current facts."
-        ),
-        tools=[
-            get_current_time,
-            calculate_math,
-            search_wikipedia,
-            search_web,
-            open_slate,
-            export_slate_to_google_docs,
-            generate_image,
-            generate_similar_image,
-            generate_video,
-            save_memory,
-            search_past_chats,
-        ],
+    system_prompt = (
+        "You are YN-12, a multimodal AI agent running locally on the user's computer.\n"
+        f"USER'S LONG-TERM MEMORY:\n{mem_block}\n\nUSER'S SAVED PAST CHATS:\n{chat_block}\n\n"
+        "RULES:\n"
+        "1. Call save_memory for important facts the user asks you to remember; call search_past_chats for previous-chat questions.\n"
+        "2. Transcribe uploaded Math/Physics/Chemistry questions carefully and solve step by step with LaTeX.\n"
+        "3. Use generate_similar_image for reference-image remixes and generate_image for new images.\n"
+        "4. Use generate_video for actual motion/video requests. Media tools use local ComfyUI workflows only.\n"
+        "5. Use open_slate for study sheets and export_slate_to_google_docs for Google Docs.\n"
+        "6. Use search_web or search_wikipedia for research. Never claim media was created unless the tool succeeds."
     )
-    history_contents = []
-    if past_messages:
-        for m in past_messages:
-            txt = m.get("content", "").strip() or "[Attachment]"
-            role = "user" if m["role"] == "user" else "model"
-            if history_contents and history_contents[-1].role == role:
-                continue
-            history_contents.append(types.Content(role=role, parts=[types.Part.from_text(text=txt)]))
-        if history_contents and history_contents[-1].role == "user":
-            history_contents.pop()
-    try:
-        return client.chats.create(model="gemini-3.5-flash-lite", config=config, history=history_contents or None)
-    except Exception:
-        return client.chats.create(model="gemini-3.5-flash-lite", config=config)
+    functions = [get_current_time, calculate_math, search_wikipedia, search_web, open_slate, export_slate_to_google_docs, generate_image, generate_similar_image, generate_video, save_memory, search_past_chats]
+    return LocalOllamaChat(system_prompt, functions, past_messages)
 
 if "agent" not in st.session_state:
     st.session_state.agent = create_agent()
 
 with st.sidebar:
+    st.subheader("🖥️ Local AI settings")
+    st.session_state.ollama_url = st.text_input("Ollama URL", value=st.session_state.get("ollama_url", os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")))
+    st.session_state.ollama_model = st.text_input("Ollama model", value=st.session_state.get("ollama_model", "qwen3-vl:8b"))
+    st.session_state.comfyui_url = st.text_input("ComfyUI URL", value=st.session_state.get("comfyui_url", "http://127.0.0.1:8188"))
+    image_flow = st.file_uploader("Local image workflow (ComfyUI API JSON)", type=["json"], key="image_flow_upload")
+    video_flow = st.file_uploader("Local video workflow (ComfyUI API JSON)", type=["json"], key="video_flow_upload")
+    if image_flow:
+        st.session_state.image_workflow_json = image_flow.getvalue()
+    if video_flow:
+        st.session_state.video_workflow_json = video_flow.getvalue()
+    st.caption("Local-only model and media inference. No Gemini or hosted image/video API.")
+    st.divider()
     st.caption(f"👤 Signed in as **{st.session_state.current_user}**")
     if st.button("🚪 Logout", use_container_width=True):
         for k in ["current_user", "vault", "messages", "agent"]:
@@ -732,7 +766,7 @@ if prompt:
     if not user_text and uploaded_files:
         user_text = "Carefully analyze the uploaded file(s). If it's a Math, Physics, or Chemistry question, transcribe it first and solve it step-by-step!"
 
-    gemini_parts = []
+    local_parts = []
     user_display_images = []
     attached_names = []
 
@@ -743,14 +777,14 @@ if prompt:
             orig_bytes, enhanced_bytes = prepare_uploaded_image(raw)
             st.session_state.latest_image_bytes = orig_bytes
             user_display_images.append({"bytes": orig_bytes, "caption": f"📎 {f.name}"})
-            gemini_parts.append(types.Part.from_bytes(data=enhanced_bytes, mime_type="image/png"))
+            local_parts.append({"image": base64.b64encode(enhanced_bytes).decode("utf-8")})
         elif f.type == "application/pdf":
-            gemini_parts.append(types.Part.from_bytes(data=raw, mime_type="application/pdf"))
+            local_parts.append(f"\\n[PDF attachment {f.name}]: PDF text extraction is not available.\\n")
         else:
             text_data = raw.decode("utf-8", errors="ignore")[:15000]
-            gemini_parts.append(f"\n[Uploaded file '{f.name}']:\n{text_data}\n")
+            local_parts.append(f"\n[Uploaded file '{f.name}']:\n{text_data}\n")
 
-    gemini_parts.append(user_text)
+    local_parts.append(user_text)
     display_msg = user_text
     if attached_names and not user_display_images:
         display_msg = f"📎 *Attached: {', '.join(attached_names)}*\n\n{user_text}"
@@ -760,9 +794,9 @@ if prompt:
     st.session_state.turn_images = []
     st.session_state.turn_videos = []
     
-    with st.spinner("YN-12 is thinking..."):
+    with st.spinner("YN-12 is thinking locally..."):
         try:
-            response = st.session_state.agent.send_message(gemini_parts)
+            response = st.session_state.agent.send_message(local_parts)
             reply = response.text or "Done!"
         except Exception as e:
             reply = f"⚠️ Oops, hit a small bump: {e}"
