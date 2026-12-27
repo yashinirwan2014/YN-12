@@ -1,7 +1,6 @@
 import base64
 import datetime
 import io
-import hashlib
 import inspect
 import time
 import json
@@ -15,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 from gradio_client import Client, handle_file
+from security import hash_password, verify_password
 
 import matplotlib
 matplotlib.use("Agg")
@@ -86,42 +86,47 @@ def send_signup_email(name: str, recipient: str) -> tuple[bool, str]:
 # PERMANENT GOOGLE DRIVE VAULT (CHATS + MEMORY)
 # ==========================================
 def load_vault() -> dict:
-    url = st.secrets.get("APPS_SCRIPT_URL", "")
-    secret = st.secrets.get("DRIVE_SECRET", "")
-    if url and secret:
-        try:
-            payload = json.dumps({"secret": secret, "action": "load_vault"}).encode("utf-8")
-            req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                if isinstance(data, dict):
-                    data.setdefault("memories", [])
-                    data.setdefault("chats", {})
-                    return data
-        except Exception:
-            pass
-    return {"memories": [], "chats": {}}
+    url = str(st.secrets.get("APPS_SCRIPT_URL", "")).strip()
+    secret = str(st.secrets.get("DRIVE_SECRET", "")).strip()
+    if not url or not secret:
+        st.session_state["vault_sync_status"] = "not_configured"
+        return {"memories": [], "chats": {}}
+    try:
+        payload = json.dumps({"secret": secret, "action": "load_vault"}).encode("utf-8")
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Google Apps Script returned an unexpected vault response.")
+        data.setdefault("memories", [])
+        data.setdefault("chats", {})
+        data.setdefault("users", {})
+        st.session_state["vault_sync_status"] = "synced"
+        return data
+    except Exception as error:
+        st.session_state["vault_sync_status"] = f"error: {error}"
+        return {"memories": [], "chats": {}, "users": {}}
 
-def save_vault(vault: dict):
+def save_vault(vault: dict) -> bool:
+    """Persist the root account vault and expose sync failures instead of hiding them."""
     if st.session_state.get("current_user") and "root_vault" in st.session_state:
         st.session_state.root_vault["users"][st.session_state.current_user]["vault"] = vault
         vault = st.session_state.root_vault
-        
-
-    url = st.secrets.get("APPS_SCRIPT_URL", "")
-    secret = st.secrets.get("DRIVE_SECRET", "")
+    url = str(st.secrets.get("APPS_SCRIPT_URL", "")).strip()
+    secret = str(st.secrets.get("DRIVE_SECRET", "")).strip()
     if not url or not secret:
-        return
+        st.session_state["vault_sync_status"] = "not_configured"
+        return False
     try:
-        payload = json.dumps({
-            "secret": secret,
-            "action": "save_vault",
-            "vault_json": json.dumps(vault),
-        }).encode("utf-8")
+        payload = json.dumps({"secret": secret, "action": "save_vault", "vault_json": json.dumps(vault)}).encode("utf-8")
         req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-        urllib.request.urlopen(req, timeout=15)
-    except Exception:
-        pass
+        with urllib.request.urlopen(req, timeout=20) as response:
+            response.read()
+        st.session_state["vault_sync_status"] = "synced"
+        return True
+    except Exception as error:
+        st.session_state["vault_sync_status"] = f"error: {error}"
+        return False
 
 def persist_current_chat():
     msgs = st.session_state.messages
@@ -139,16 +144,15 @@ def persist_current_chat():
                 im.thumbnail((512, 512))
                 buf = io.BytesIO()
                 im.save(buf, format="JPEG", quality=80)
-                saved_imgs.append({
-                    "b64": base64.b64encode(buf.getvalue()).decode("utf-8"),
-                    "caption": img_item.get("caption", ""),
-                    "filename": img_item.get("filename", "yn12.jpg"),
-                })
+                saved_imgs.append({"b64": base64.b64encode(buf.getvalue()).decode("utf-8"), "caption": img_item.get("caption", ""), "filename": img_item.get("filename", "yn12.jpg")})
+        saved_videos = []
+        for video_item in m.get("videos", []):
+            video_bytes = video_item.get("bytes")
+            if video_bytes and len(video_bytes) <= 8 * 1024 * 1024:
+                saved_videos.append({"b64": base64.b64encode(video_bytes).decode("utf-8"), "caption": video_item.get("caption", ""), "filename": video_item.get("filename", "yn12.mp4")})
         clean_msgs.append({
-            "role": m["role"],
-            "content": m.get("content", ""),
-            "tools": m.get("tools", []),
-            "images": saved_imgs,
+            "role": m["role"], "content": m.get("content", ""),
+            "tools": m.get("tools", []), "images": saved_imgs, "videos": saved_videos,
         })
         
     st.session_state.vault["chats"][cid] = {
@@ -176,7 +180,7 @@ if "current_user" not in st.session_state:
     st.session_state.current_user = None
 
 def _hash_pw(pw: str) -> str:
-    return hashlib.sha256(pw.encode("utf-8")).hexdigest()
+    return hash_password(pw)
 
 if not st.session_state.current_user:
     st.title("⚡ Welcome to YN-12")
@@ -197,7 +201,12 @@ if not st.session_state.current_user:
             submitted_login = st.form_submit_button("Login", use_container_width=True)
             if submitted_login:
                 users_db = st.session_state.root_vault.get("users", {})
-                if email_in in users_db and users_db[email_in]["password"] == _hash_pw(p_in):
+                stored_hash = users_db.get(email_in, {}).get("password", "")
+                valid_login, needs_upgrade = verify_password(p_in, stored_hash)
+                if valid_login:
+                    if needs_upgrade:
+                        users_db[email_in]["password"] = _hash_pw(p_in)
+                        save_vault(st.session_state.root_vault)
                     st.session_state.current_user = email_in
                     st.session_state.vault = users_db[email_in].setdefault("vault", {"memories": [], "chats": {}})
                     st.rerun()
@@ -216,6 +225,8 @@ if not st.session_state.current_user:
                     st.warning("Please fill in your name, email, and password.")
                 elif "@" not in new_email or "." not in new_email:
                     st.warning("Please enter a valid email address.")
+                elif len(new_p) < 10:
+                    st.warning("Use a password with at least 10 characters.")
                 elif new_email in users_db:
                     st.error("An account with this email already exists!")
                 else:
@@ -800,9 +811,18 @@ class LocalOllamaChat:
         self.messages.append(user_message)
         base = st.session_state.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
         model = st.session_state.get("ollama_model", "qwen3-vl:8b")
+        api_key = str(st.secrets.get("OLLAMA_API_KEY", "")).strip()
+        parsed_base = urllib.parse.urlparse(base)
+        if parsed_base.scheme not in ("http", "https") or not parsed_base.netloc:
+            raise ValueError("Enter a valid Ollama URL beginning with http:// or https://.")
+        if api_key and parsed_base.scheme != "https" and parsed_base.hostname not in ("localhost", "127.0.0.1"):
+            raise ValueError("Use an HTTPS Ollama endpoint when OLLAMA_API_KEY is configured.")
         for _ in range(8):
             payload = {"model": model, "messages": self.messages, "tools": self.tools, "stream": False, "options": {"temperature": 0.6}}
-            request = urllib.request.Request(f"{base}/api/chat", data=json.dumps(payload).encode("utf-8"), headers={"Content-Type": "application/json"})
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            request = urllib.request.Request(f"{base}/api/chat", data=json.dumps(payload).encode("utf-8"), headers=headers)
             with urllib.request.urlopen(request, timeout=600) as response:
                 result = json.loads(response.read().decode("utf-8"))
             message = result.get("message", {})
@@ -840,12 +860,42 @@ def create_agent(past_messages: list | None = None):
     functions = [get_current_time, calculate_math, search_wikipedia, search_web, open_slate, export_slate_to_google_docs, generate_image, generate_similar_image, generate_video, save_memory, search_past_chats]
     return LocalOllamaChat(system_prompt, functions, past_messages)
 
+def check_ollama_connection(base_url: str) -> tuple[bool, str]:
+    """Check whether the configured Ollama-compatible endpoint responds."""
+    base = base_url.rstrip("/")
+    parsed = urllib.parse.urlparse(base)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False, "Invalid URL"
+    headers = {}
+    api_key = str(st.secrets.get("OLLAMA_API_KEY", "")).strip()
+    if api_key:
+        if parsed.scheme != "https" and parsed.hostname not in ("localhost", "127.0.0.1"):
+            return False, "Remote endpoints with an API key must use HTTPS"
+        headers["Authorization"] = f"Bearer {api_key}"
+    try:
+        request = urllib.request.Request(f"{base}/api/tags", headers=headers)
+        with urllib.request.urlopen(request, timeout=5) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        models = [item.get("name", "") for item in data.get("models", []) if item.get("name")]
+        return True, ", ".join(models[:3]) if models else "Endpoint reachable"
+    except Exception as error:
+        return False, str(error)[:160]
+
 if "agent" not in st.session_state:
     st.session_state.agent = create_agent()
 
 with st.sidebar:
-    st.subheader("🖥️ Local AI settings")
-    st.session_state.ollama_url = st.text_input("Ollama URL", value=st.session_state.get("ollama_url", os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")))
+    st.subheader("🖥️ AI connection")
+    default_ollama_url = str(st.secrets.get("OLLAMA_BASE_URL", os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")))
+    st.session_state.ollama_url = st.text_input("Ollama URL", value=st.session_state.get("ollama_url", default_ollama_url), help="On Streamlit Cloud, 127.0.0.1 points to the cloud container, not your phone or PC. Use a reachable HTTPS endpoint.")
+    ollama_ok, ollama_detail = check_ollama_connection(st.session_state.ollama_url)
+    if ollama_ok:
+        st.success(f"AI endpoint connected · {ollama_detail}")
+    else:
+        st.warning(f"AI endpoint unavailable · {ollama_detail}")
+    cloudflare_ready = bool(st.secrets.get("CF_ACCOUNT_ID", "") and st.secrets.get("CF_API_TOKEN", ""))
+    st.caption("Image generation: " + ("configured" if cloudflare_ready else "not configured"))
+    st.caption("Video generation: public Hugging Face Wan 2.2 · free quota/queue applies")
     st.session_state.ollama_model = st.text_input("Ollama model", value=st.session_state.get("ollama_model", "qwen3-vl:8b"))
     st.session_state.comfyui_url = st.text_input("ComfyUI URL", value=st.session_state.get("comfyui_url", "http://127.0.0.1:8188"))
     st.caption("Images use Cloudflare FLUX. Videos use the public Hugging Face Wan 2.2 ZeroGPU Space; a starting image is required.")
@@ -855,7 +905,14 @@ with st.sidebar:
         st.session_state.image_workflow_json = image_flow.getvalue()
     if video_flow:
         st.session_state.video_workflow_json = video_flow.getvalue()
-    st.caption("Chat uses Ollama · Images use Cloudflare FLUX · Videos use Hugging Face Wan 2.2 ZeroGPU.")
+    st.caption("Chat uses your configured Ollama endpoint · Images use Cloudflare FLUX · Videos use Hugging Face Wan 2.2.")
+    vault_state = st.session_state.get("vault_sync_status", "unknown")
+    if vault_state == "synced":
+        st.caption("Google Drive vault: synced")
+    elif vault_state == "not_configured":
+        st.warning("Google Drive sync is not configured. Account and chat data may not persist after the session ends.")
+    elif str(vault_state).startswith("error:"):
+        st.warning("Google Drive sync failed. Check APPS_SCRIPT_URL, DRIVE_SECRET and Apps Script access.")
     st.divider()
     st.caption(f"👤 Signed in as **{st.session_state.current_user}**")
     if st.button("🚪 Logout", use_container_width=True):
@@ -888,15 +945,9 @@ with st.sidebar:
                     st.session_state.current_chat_id = cid
                     loaded_msgs = []
                     for m in cdata.get("messages", []):
-                        restored_imgs = [
-                            {
-                                "bytes": base64.b64decode(img["b64"]),
-                                "caption": img.get("caption", ""),
-                                "filename": img.get("filename", "yn12.jpg"),
-                            }
-                            for img in m.get("images", []) if "b64" in img
-                        ]
-                        loaded_msgs.append({**m, "images": restored_imgs})
+                        restored_imgs = [{"bytes": base64.b64decode(img["b64"]), "caption": img.get("caption", ""), "filename": img.get("filename", "yn12.jpg")} for img in m.get("images", []) if "b64" in img]
+                        restored_videos = [{"bytes": base64.b64decode(video["b64"]), "caption": video.get("caption", ""), "filename": video.get("filename", "yn12.mp4")} for video in m.get("videos", []) if "b64" in video]
+                        loaded_msgs.append({**m, "images": restored_imgs, "videos": restored_videos})
                     st.session_state.messages = loaded_msgs
                     
                     st.session_state.slate_title = cdata.get("slate_title", "Untitled Document")
@@ -926,12 +977,17 @@ with st.sidebar:
             st.session_state.agent = create_agent(st.session_state.messages)
             st.rerun()
 
-top1, top2 = st.columns([5.5, 1.5])
+top1, top2, top3 = st.columns([5.2, 1.5, 1.2])
 with top1:
     st.title("⚡ YN-12")
 with top2:
-    if st.button("📋 Toggle Slate", use_container_width=True):
+    if st.button("📋 Slate", use_container_width=True):
         st.session_state.slate_open = not st.session_state.slate_open
+        st.rerun()
+with top3:
+    if st.button("🚪 Logout", use_container_width=True, key="topbar_logout"):
+        for key in ["current_user", "vault", "messages", "agent"]:
+            st.session_state.pop(key, None)
         st.rerun()
 
 if st.session_state.slate_open:
