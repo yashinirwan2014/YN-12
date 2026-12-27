@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import base64
 import datetime
 import io
@@ -18,7 +17,7 @@ from ddgs import DDGS
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pypdf import PdfReader
 from gradio_client import Client, handle_file
-from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_ollama_tool_loop, current_time_ist, safe_calculate_math, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault
+from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_ollama_tool_loop, current_time_ist, safe_calculate_math, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault, safe_calculate_math as _safe_math
 
 
 def _env(name: str, default: str = "") -> str:
@@ -39,26 +38,6 @@ def _tool_schema(fn):
         if param.default is inspect.Parameter.empty:
             required.append(name)
     return {"type": "function", "function": {"name": fn.__name__, "description": inspect.getdoc(fn) or fn.__name__, "parameters": {"type": "object", "properties": properties, "required": required}}}
-
-
-def _safe_math(expression: str) -> str:
-    if len(expression) > 200:
-        return "Math error: expression is too long."
-    try:
-        tree = ast.parse(expression, mode="eval")
-        allowed = (ast.Expression, ast.Constant, ast.BinOp, ast.UnaryOp, ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.USub, ast.UAdd, ast.Load)
-        if any(not isinstance(node, allowed) for node in ast.walk(tree)):
-            return "Error: only basic arithmetic operators and numbers are allowed."
-        if any(isinstance(node, ast.Constant) and (type(node.value) not in (int, float) or abs(node.value) > 10**100) for node in ast.walk(tree)):
-            return "Error: only finite numeric constants are allowed."
-        if any(isinstance(node, ast.Pow) for node in ast.walk(tree)):
-            exponent = tree.body.right if isinstance(tree.body, ast.BinOp) and isinstance(tree.body.op, ast.Pow) else None
-            if exponent is None or not isinstance(exponent, ast.Constant) or abs(exponent.value) > 100:
-                return "Error: exponent is too large."
-        value = eval(compile(tree, "<math>", "eval"), {"__builtins__": {}}, {})
-        return str(value)
-    except Exception as error:
-        return f"Math error: {error}"
 
 
 class YN12Agent:
