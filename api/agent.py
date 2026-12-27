@@ -95,14 +95,14 @@ def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
     pdf.set_font(family, "B", 18)
     pdf.multi_cell(0, 10, title)
     pdf.ln(3)
-    parts = re.split(r"\\$\\$(.+?)\\$\\$", markdown_content, flags=re.DOTALL)
+    parts = re.split(chr(92) + "$" + chr(92) + "$(.*?)" + chr(92) + "$" + chr(92) + "$", markdown_content, flags=re.DOTALL)
     temporary = []
     try:
         for index, part in enumerate(parts):
             if index % 2:
                 path = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
                 temporary.append(path)
-                expr = part.strip().replace(r"\\text{", r"\\mathrm{")
+                expr = part.strip().replace(chr(92) + "text{", chr(92) + "mathrm{")
                 try:
                     fig = plt.figure(figsize=(0.01, 0.01))
                     fig.text(0, 0, f"${expr}$", fontsize=15)
