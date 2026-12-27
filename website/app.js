@@ -608,7 +608,7 @@ async function loadDiagnostics() {
     const data = await api("/api/diagnostics");
     const rows = [
       ["Google Drive vault", data.vault.configured ? "Configured" : "Missing server settings"],
-      ["Ollama", data.ollama.reachable ? "Connected · " + (data.ollama.models.join(", ") || "no models listed") : data.ollama.detail],
+      ["AI chat · Gemma", data.chat_generation?.configured ? "Cloudflare Workers AI · " + data.chat_generation.model : (data.chat_generation?.detail || "Not configured")],
       ["Cloudflare FLUX", data.image_generation.configured ? "Configured" : "Not configured"],
       ["Hugging Face Wan 2.2", "Public Space · free daily quota applies"],
       ["ComfyUI", data.comfyui.configured ? "Configured" : "Not configured"],
