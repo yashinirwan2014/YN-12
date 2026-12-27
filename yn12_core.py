@@ -176,6 +176,72 @@ def run_ollama_tool_loop(
     raise RuntimeError("Local model exceeded the tool-call limit for one turn.")
 
 
+def run_cloudflare_chat_tool_loop(
+    messages: list[dict], account_id: str, api_token: str,
+    tools: list[dict], tool_handler, model: str = "@cf/google/gemma-4-26b-a4b-it",
+    max_calls: int = 8,
+) -> tuple[list[dict], dict]:
+    """Run YN-12 chat and tool calls through Cloudflare Workers AI's OpenAI-compatible API."""
+    if not account_id or not api_token:
+        raise RuntimeError("Cloudflare chat is not configured. Check CF_ACCOUNT_ID and CF_API_TOKEN.")
+    endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
+    conversation = []
+    for original in messages:
+        item = {key: value for key, value in original.items() if key in ("role", "content", "tool_calls", "tool_call_id", "name")}
+        if "images" in original and original.get("role") == "user":
+            parts = [{"type": "text", "text": str(original.get("content", ""))}]
+            for encoded in original.get("images", [])[:4]:
+                if isinstance(encoded, str) and encoded:
+                    parts.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + encoded}})
+            item["content"] = parts
+        if item.get("role") == "tool":
+            item["role"] = "tool"
+        conversation.append(item)
+    for _ in range(max_calls):
+        payload = {
+            "model": model,
+            "messages": conversation,
+            "tools": tools,
+            "tool_choice": "auto",
+            "stream": False,
+            "temperature": 0.6,
+        }
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=180) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        choices = result.get("choices") or []
+        if not choices or not isinstance(choices[0].get("message"), dict):
+            raise RuntimeError("Cloudflare Workers AI returned an empty chat response.")
+        message = choices[0]["message"]
+        conversation.append(message)
+        calls = message.get("tool_calls") or []
+        if not calls:
+            return conversation, message
+        for call in calls:
+            function = call.get("function") or {}
+            name = function.get("name", "")
+            raw_args = function.get("arguments", {}) or {}
+            try:
+                args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                if not isinstance(args, dict):
+                    raise ValueError("Tool arguments must be an object.")
+                output = str(tool_handler(name, args))
+            except Exception as error:
+                output = f"Tool error: {error}"
+            conversation.append({
+                "role": "tool",
+                "tool_call_id": call.get("id", ""),
+                "name": name,
+                "content": output,
+            })
+    raise RuntimeError("Cloudflare chat exceeded the tool-call limit for one turn.")
+
+
 def send_signup_confirmation(name: str, recipient: str, config: dict) -> tuple[bool, str]:
     """Send YN-12's account-created email using explicit SMTP configuration."""
     required = ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM_EMAIL")
