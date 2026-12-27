@@ -190,9 +190,16 @@ def run_cloudflare_chat_tool_loop(
         item = {key: value for key, value in original.items() if key in ("role", "content", "tool_calls", "tool_call_id", "name")}
         if "images" in original and original.get("role") == "user":
             parts = [{"type": "text", "text": str(original.get("content", ""))}]
-            for encoded in original.get("images", [])[:4]:
-                if isinstance(encoded, str) and encoded:
-                    parts.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + encoded}})
+            for image_item in original.get("images", [])[:4]:
+                if isinstance(image_item, str):
+                    encoded, mime = image_item, "image/png"
+                elif isinstance(image_item, dict):
+                    encoded = image_item.get("b64", "")
+                    mime = str(image_item.get("mime", "image/png"))
+                else:
+                    continue
+                if encoded and mime in ("image/png", "image/jpeg", "image/webp", "image/gif"):
+                    parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{encoded}"}})
             item["content"] = parts
         if item.get("role") == "tool":
             item["role"] = "tool"
