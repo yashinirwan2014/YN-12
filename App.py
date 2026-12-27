@@ -4,8 +4,6 @@ import io
 import hashlib
 import inspect
 import time
-import imageio.v3 as iio
-import numpy as np
 import json
 import os
 import re
@@ -407,8 +405,38 @@ def _replace_prompt_placeholder(value, prompt: str):
         return value.replace("__PROMPT__", prompt)
     return value
 
-def _comfyui_generate(prompt_text: str, kind: str) -> tuple[bytes, str]:
+def _comfyui_upload_image(image_bytes: bytes) -> str:
+    boundary = b"----YN12ReferenceUpload"
+    body = (
+        b"--" + boundary + b"\r\n"
+        b'Content-Disposition: form-data; name="image"; filename="yn12-reference.png"\r\n'
+        b"Content-Type: image/png\r\n\r\n"
+        + image_bytes + b"\r\n--" + boundary + b"--\r\n"
+    )
+    request = urllib.request.Request(
+        f"{_comfyui_base()}/upload/image", data=body,
+        headers={"Content-Type": "multipart/form-data; boundary=" + boundary.decode("ascii")},
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    return result.get("name", "")
+
+def _replace_image_placeholder(value, image_name: str):
+    if isinstance(value, dict):
+        return {k: _replace_image_placeholder(v, image_name) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_replace_image_placeholder(v, image_name) for v in value]
+    if isinstance(value, str):
+        return value.replace("__IMAGE__", image_name)
+    return value
+
+def _comfyui_generate(prompt_text: str, kind: str, reference_image: bytes | None = None) -> tuple[bytes, str]:
     workflow = _replace_prompt_placeholder(_load_workflow(kind), prompt_text)
+    if reference_image:
+        image_name = _comfyui_upload_image(reference_image)
+        if not image_name:
+            raise RuntimeError("ComfyUI did not accept the reference image.")
+        workflow = _replace_image_placeholder(workflow, image_name)
     base = _comfyui_base()
     payload = json.dumps({"prompt": workflow, "client_id": "yn12-local"}).encode("utf-8")
     req = urllib.request.Request(f"{base}/prompt", data=payload, headers={"Content-Type": "application/json"})
@@ -453,7 +481,10 @@ def generate_similar_image(instruction_and_style_prompt: str) -> str:
     """Creates an image remix locally through the ComfyUI image workflow."""
     st.session_state.tools_used.append("🖼️ Local Style-Match (ComfyUI)")
     try:
-        data, filename = _comfyui_generate(instruction_and_style_prompt, "image")
+        reference = st.session_state.get("latest_image_bytes")
+        if not reference:
+            raise ValueError("Upload a reference image in this chat before requesting a remix.")
+        data, filename = _comfyui_generate(instruction_and_style_prompt, "image", reference_image=reference)
         st.session_state.turn_images.append({"bytes": data, "caption": instruction_and_style_prompt[:120], "filename": f"yn12_remix_{os.path.basename(filename)}"})
         return "Local image remix completed and displayed."
     except Exception as e:
@@ -780,8 +811,8 @@ if prompt:
             local_parts.append({"image": base64.b64encode(enhanced_bytes).decode("utf-8")})
         elif f.type == "application/pdf":
             try:
-                pdf_text = "\\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
-                local_parts.append(f"\\n[Extracted text from PDF '{f.name}']:\\n{pdf_text[:50000]}\\n")
+                pdf_text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
+                local_parts.append(f"\n[Extracted text from PDF '{f.name}']:\n{pdf_text[:50000]}\n")
             except Exception as pdf_error:
                 local_parts.append(f"Could not extract text from PDF '{f.name}': {pdf_error}")
         else:
