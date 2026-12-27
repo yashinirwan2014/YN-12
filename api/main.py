@@ -108,7 +108,12 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
-class VerifyLoginOtpInput(BaseModel):\n    challenge_id: str = Field(min_length=32, max_length=64)\n    code: str = Field(min_length=6, max_length=6, pattern="^[0-9]{6}$")\n\n\nclass SaveChatInput(BaseModel):
+class VerifyLoginOtpInput(BaseModel):
+    challenge_id: str = Field(min_length=32, max_length=64)
+    code: str = Field(min_length=6, max_length=6, pattern="^[0-9]{6}$")
+
+
+class SaveChatInput(BaseModel):
     messages: list[dict[str, Any]] = Field(min_length=1, max_length=100)
     slate_title: str = Field(default="Untitled Document", max_length=200)
     slate_content: str = Field(default="", max_length=200000)
