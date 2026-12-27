@@ -1,11 +1,12 @@
 import unittest
+import json
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from api import main
 from api.agent import _safe_math
-from yn12_core import clean_inline_math as _clean_inline_math
+from yn12_core import clean_inline_math as _clean_inline_math, run_ollama_tool_loop, save_memory_in_vault, search_chats_in_vault
 
 
 class WebsiteAuthApiTests(unittest.TestCase):
@@ -103,6 +104,47 @@ class WebsiteAuthApiTests(unittest.TestCase):
 
     def test_latex_cleanup(self):
         self.assertEqual(_clean_inline_math("$" + chr(92) + "alpha + " + chr(92) + "beta$"), "α + β")
+
+    def test_shared_ollama_tool_loop_runs_tool_and_returns_final_message(self):
+        class FakeResponse:
+            def __init__(self, payload):
+                self.payload = payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return json.dumps(self.payload).encode("utf-8")
+
+        responses = [
+            FakeResponse({"message": {"role": "assistant", "tool_calls": [
+                {"function": {"name": "echo_tool", "arguments": {"value": "hello"}}}
+            ]}}),
+            FakeResponse({"message": {"role": "assistant", "content": "finished"}}),
+        ]
+        messages = [{"role": "user", "content": "use the tool"}]
+        with patch("yn12_core.urllib.request.urlopen", side_effect=responses):
+            result_messages, final = run_ollama_tool_loop(
+                messages, "test-model", "http://127.0.0.1:11434", "",
+                [{"type": "function"}],
+                lambda name, args: f"{name}:{args['value']}",
+            )
+        self.assertEqual(final["content"], "finished")
+        self.assertEqual(result_messages[-2]["content"], "echo_tool:hello")
+
+    def test_shared_ollama_loop_requires_https_for_remote_api_key(self):
+        with self.assertRaisesRegex(ValueError, "HTTPS"):
+            run_ollama_tool_loop([], "model", "http://example.com:11434", "secret", [], lambda n, a: "")
+
+    def test_shared_memory_helpers_update_and_search_vault(self):
+        vault = {"memories": [], "chats": {
+            "old": {"title": "Physics notes", "updated": "today", "messages": [
+                {"role": "user", "content": "Ray optics"}
+            ]}
+        }}
+        self.assertIn("Remembered", save_memory_in_vault(vault, "Prefers worked examples"))
+        self.assertEqual(vault["memories"], ["Prefers worked examples"])
+        self.assertIn("Ray optics", search_chats_in_vault(vault, "current", "ray"))
 
     def test_chat_requires_login(self):
         response = self.client.post("/api/chat", json={
