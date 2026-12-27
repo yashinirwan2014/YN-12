@@ -1,6 +1,9 @@
 import base64
 import datetime
 import io
+import hashlib
+import imageio.v3 as iio
+import numpy as np
 import json
 import os
 import re
@@ -52,6 +55,10 @@ def load_vault() -> dict:
     return {"memories": [], "chats": {}}
 
 def save_vault(vault: dict):
+        if st.session_state.get("current_user") and "root_vault" in st.session_state:
+        st.session_state.root_vault["users"][st.session_state.current_user]["vault"] = vault
+        vault = st.session_state.root_vault
+
     url = st.secrets.get("APPS_SCRIPT_URL", "")
     secret = st.secrets.get("DRIVE_SECRET", "")
     if not url or not secret:
@@ -74,10 +81,27 @@ def persist_current_chat():
     cid = st.session_state.current_chat_id
     first_user = next((m["content"] for m in msgs if m["role"] == "user" and m.get("content")), "Saved Chat")
     clean_title = re.sub(r'\s+', ' ', first_user).strip()[:42]
-    clean_msgs = [
-        {"role": m["role"], "content": m.get("content", ""), "tools": m.get("tools", [])}
-        for m in msgs
-    ]
+    clean_msgs = []
+    for m in msgs:
+        saved_imgs = []
+        for img_item in m.get("images", []):
+            if "bytes" in img_item:
+                im = Image.open(io.BytesIO(img_item["bytes"])).convert("RGB")
+                im.thumbnail((512, 512))
+                buf = io.BytesIO()
+                im.save(buf, format="JPEG", quality=80)
+                saved_imgs.append({
+                    "b64": base64.b64encode(buf.getvalue()).decode("utf-8"),
+                    "caption": img_item.get("caption", ""),
+                    "filename": img_item.get("filename", "yn12.jpg"),
+                })
+        clean_msgs.append({
+            "role": m["role"],
+            "content": m.get("content", ""),
+            "tools": m.get("tools", []),
+            "images": saved_imgs,
+        })
+        
     st.session_state.vault["chats"][cid] = {
         "title": clean_title,
         "updated": ist_now().strftime("%b %d, %I:%M %p"),
@@ -90,10 +114,99 @@ def persist_current_chat():
         oldest_key = next(iter(chats))
         del chats[oldest_key]
     save_vault(st.session_state.vault)
+# ==========================================
+# MULTI-USER AUTH (STORED IN YOUR DRIVE VAULT)
+# ==========================================
+if "root_vault" not in st.session_state:
+    rv = load_vault()
+    rv.setdefault("users", {})
+    st.session_state.root_vault = rv
 
-if "vault" not in st.session_state:
-    st.session_state.vault = load_vault()
+if "current_user" not in st.session_state:
+    st.session_state.current_user = None
 
+def _hash_pw(pw: str) -> str:
+    return hashlib.sha256(pw.encode("utf-8")).hexdigest()
+
+if not st.session_state.current_user:
+    st.title("⚡ Welcome to YN-12")
+    tab_login, tab_signup = st.tabs(["🔐 Login", "✨ Create Account"])
+
+    with tab_login:
+        u_in = st.text_input("Username", key="login_user").strip().lower()
+        p_in = st.text_input("Password", type="password", key="login_pass")
+        if st.button("Login", use_container_width=True):
+            users_db = st.session_state.root_vault.get("users", {})
+            if u_in in users_db and users_db[u_in]["password"] == _hash_pw(p_in):
+                st.session_state.current_user = u_in
+                st.session_state.vault = users_db[u_in].setdefault("vault", {"memories": [], "chats": {}})
+                st.rerun()
+            else:
+                st.error("Invalid username or password.")
+
+    with tab_signup:
+        new_u = st.text_input("Choose a Username", key="reg_user").strip().lower()
+        new_p = st.text_input("Choose a Password", type="password", key="reg_pass")
+        if st.button("Sign Up", use_container_width=True):
+            users_db = st.session_state.root_vault.setdefault("users", {})
+            if not new_u or not new_p:
+                st.warning("Please enter both a username and password.")
+            elif new_u in users_db:
+                st.error("Username already taken!")
+            else:
+                users_db[new_u] = {
+                    "password": _hash_pw(new_p),
+                    "vault": {"memories": [], "chats": {}},
+                }
+                save_vault(st.session_state.root_vault)
+                st.success("Account created! Switch to the Login tab.")
+    st.stop()
+
+if "root_vault" not in st.session_state:
+    rv = load_vault()
+    rv.setdefault("users", {})
+    st.session_state.root_vault = rv
+
+if "current_user" not in st.session_state:
+    st.session_state.current_user = None
+
+def _hash_pw(pw: str) -> str:
+    return hashlib.sha256(pw.encode("utf-8")).hexdigest()
+
+if not st.session_state.current_user:
+    st.title("⚡ Welcome to YN-12")
+    tab_login, tab_signup = st.tabs(["🔐 Login", "✨ Create Account"])
+
+    with tab_login:
+        u_in = st.text_input("Username", key="login_user").strip().lower()
+        p_in = st.text_input("Password", type="password", key="login_pass")
+        if st.button("Login", use_container_width=True):
+            users_db = st.session_state.root_vault.get("users", {})
+            if u_in in users_db and users_db[u_in]["password"] == _hash_pw(p_in):
+                st.session_state.current_user = u_in
+                st.session_state.vault = users_db[u_in].setdefault("vault", {"memories": [], "chats": {}})
+                st.rerun()
+            else:
+                st.error("Invalid username or password.")
+
+    with tab_signup:
+        new_u = st.text_input("Choose a Username", key="reg_user").strip().lower()
+        new_p = st.text_input("Choose a Password", type="password", key="reg_pass")
+        if st.button("Sign Up", use_container_width=True):
+            users_db = st.session_state.root_vault.setdefault("users", {})
+            if not new_u or not new_p:
+                st.warning("Please enter both a username and password.")
+            elif new_u in users_db:
+                st.error("Username already taken!")
+            else:
+                users_db[new_u] = {
+                    "password": _hash_pw(new_p),
+                    "vault": {"memories": [], "chats": {}},
+                }
+                save_vault(st.session_state.root_vault)
+                st.success("Account created! Switch to the Login tab.")
+    st.stop()
+    
 defaults = {
     "current_chat_id": f"chat_{ist_now().strftime('%Y%m%d_%H%M%S')}",
     "messages": [],
@@ -365,7 +478,35 @@ def generate_similar_image(instruction_and_style_prompt: str) -> str:
     except Exception as e:
         return f"Image remix failed: {e}"
 
+def generate_video(scene_prompt: str) -> str:
+    """Generates a free 4-second animated AI video (MP4) using Cloudflare FLUX.1 keyframes."""
+    st.session_state.tools_used.append("🎬 YN-12 Motion (Free CF Video)")
+    try:
+        shots = [
+            f"{scene_prompt}, wide establishing shot, cinematic lighting",
+            f"{scene_prompt}, medium shot, dynamic movement, cinematic lighting",
+            f"{scene_prompt}, closer angle, dramatic motion, cinematic lighting",
+            f"{scene_prompt}, dramatic close-up finish, cinematic lighting",
+        ]
+        frames = []
+        for shot in shots:
+            raw_bytes = _cf_flux_image(shot)
+            img = Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((512, 512))
+            arr = np.array(img)
+            for _ in range(12):
+                frames.append(arr)
 
+        vid_buf = io.BytesIO()
+        iio.imwrite(vid_buf, frames, fps=12, format_hint=".mp4")
+        st.session_state.turn_videos.append({
+            "bytes": vid_buf.getvalue(),
+            "caption": scene_prompt[:120],
+            "filename": f"yn12_video_{len(st.session_state.messages)}.mp4",
+        })
+        return "Free AI video generated and displayed to the user!"
+    except Exception as e:
+        return f"Video generation failed: {e}"
+        
 def save_memory(fact: str) -> str:
     """Saves an important personal fact, goal, preference, or key takeaway into YN-12's permanent cross-chat memory."""
     st.session_state.tools_used.append("🧠 Saved Memory")
@@ -448,6 +589,12 @@ if "agent" not in st.session_state:
     st.session_state.agent = create_agent()
 
 with st.sidebar:
+    st.caption(f"👤 Signed in as **{st.session_state.current_user}**")
+    if st.button("🚪 Logout", use_container_width=True):
+        for k in ["current_user", "vault", "messages", "agent"]:
+            st.session_state.pop(k, None)
+        st.rerun()
+        
     st.header("⚡ YN-12 Memory")
     if st.button("➕ New Chat", use_container_width=True):
         st.session_state.current_chat_id = f"chat_{ist_now().strftime('%Y%m%d_%H%M%S')}"
@@ -471,7 +618,19 @@ with st.sidebar:
             with c1:
                 if st.button(f"💬 {cdata.get('title', 'Chat')}", key=f"load_{cid}", use_container_width=True):
                     st.session_state.current_chat_id = cid
-                    st.session_state.messages = list(cdata.get("messages", []))
+                    loaded_msgs = []
+                    for m in cdata.get("messages", []):
+                        restored_imgs = [
+                            {
+                                "bytes": base64.b64decode(img["b64"]),
+                                "caption": img.get("caption", ""),
+                                "filename": img.get("filename", "yn12.jpg"),
+                            }
+                            for img in m.get("images", []) if "b64" in img
+                        ]
+                        loaded_msgs.append({**m, "images": restored_imgs})
+                    st.session_state.messages = loaded_msgs
+                    
                     st.session_state.slate_title = cdata.get("slate_title", "Untitled Document")
                     st.session_state.slate_content = cdata.get("slate_content", "")
                     st.session_state.slate_open = bool(st.session_state.slate_content)
@@ -534,7 +693,16 @@ with col_chat:
                             mime="image/png",
                             key=f"img_dl_{i}_{idx_img}",
                         )
-
+               for idx_vid, vid_info in enumerate(msg.get("videos", [])):
+                st.video(vid_info["bytes"])
+                st.download_button(
+                    label="⬇ Download MP4 Video",
+                    data=vid_info["bytes"],
+                    file_name=vid_info["filename"],
+                    mime="video/mp4",
+                    key=f"vid_dl_{i}_{idx_vid}",
+                )
+                
 if col_slate is not None:
     with col_slate:
         with st.container(height=540, border=True):
@@ -623,7 +791,8 @@ if prompt:
     st.session_state.messages.append({"role": "user", "content": display_msg, "images": user_display_images})
     st.session_state.tools_used = []
     st.session_state.turn_images = []
-
+    st.session_state.turn_videos = []
+    
     with st.spinner("YN-12 is thinking..."):
         try:
             response = st.session_state.agent.send_message(gemini_parts)
@@ -636,6 +805,7 @@ if prompt:
         "content": reply,
         "tools": list(st.session_state.tools_used),
         "images": list(st.session_state.turn_images),
+        "videos": list(st.session_state.turn_videos),
     })
     persist_current_chat()
     st.rerun()
