@@ -164,8 +164,20 @@ class WebsiteAuthApiTests(unittest.TestCase):
         pdf = self.client.get("/api/slate/slate_test/pdf")
         self.assertEqual(pdf.status_code, 200)
         self.assertEqual(pdf.headers["content-type"], "application/pdf")
+        self.assertTrue(pdf.content.startswith(b"%PDF-"))
         docx = self.client.get("/api/slate/slate_test/docx")
         self.assertEqual(docx.status_code, 200)
+        self.assertEqual(
+            docx.headers["content-type"],
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        import io
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(docx.content)) as archive:
+            self.assertIn("word/document.xml", archive.namelist())
+            document_xml = archive.read("word/document.xml")
+            self.assertIn(b"Notes", document_xml)
+            self.assertIn(b"E=mc", document_xml)
 
     def test_python_and_website_workspace_persistence(self):
         self.client.post("/api/auth/signup", json={
