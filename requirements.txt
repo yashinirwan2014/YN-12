@@ -5,3 +5,5 @@ matplotlib
 pypandoc
 pillow
 pypdf
+imageio[ffmpeg]
+numpy
