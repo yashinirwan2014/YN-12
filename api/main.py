@@ -82,6 +82,11 @@ class ComfyUIInput(BaseModel):
     reference_image_b64: str | None = None
 
 
+class WorkspaceInput(BaseModel):
+    kind: str = Field(pattern="^(python|website)$")
+    code: str = Field(max_length=200000)
+
+
 def _env(name: str, default: str = "") -> str:
     return os.getenv(name, default).strip()
 
@@ -445,6 +450,30 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
         "slate_content": result.get("slate_content", ""),
         "chat_id": data.chat_id,
     }
+
+
+@app.get("/api/workspaces/{chat_id}")
+def get_workspace(chat_id: str, email: str = Depends(current_email)):
+    root = load_root_vault()
+    chat = _user_vault(root, email)["chats"].get(chat_id, {})
+    return {"kind": chat.get("workspace_kind", ""), "code": chat.get("workspace_code", "")}
+
+
+@app.put("/api/workspaces/{chat_id}")
+def save_workspace(chat_id: str, data: WorkspaceInput, email: str = Depends(current_email)):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", chat_id):
+        raise HTTPException(status_code=400, detail="Invalid chat identifier.")
+    root = load_root_vault()
+    vault = _user_vault(root, email)
+    chat = vault["chats"].setdefault(chat_id, {
+        "title": "Code workspace", "updated": "", "messages": [],
+        "slate_title": "Untitled Document", "slate_content": "",
+    })
+    chat["workspace_kind"] = data.kind
+    chat["workspace_code"] = data.code
+    chat["updated"] = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).strftime("%b %d, %I:%M %p")
+    save_root_vault(root)
+    return {"ok": True}
 
 
 @app.post("/api/comfyui/run")
