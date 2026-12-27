@@ -18,7 +18,7 @@ from ddgs import DDGS
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from pypdf import PdfReader
 from gradio_client import Client, handle_file
-from yn12_core import build_pdf_bytes, build_docx_bytes
+from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image
 
 
 def _env(name: str, default: str = "") -> str:
@@ -273,18 +273,14 @@ class YN12Agent:
                 image = Image.open(io.BytesIO(raw))
                 if image.width * image.height > 25_000_000:
                     raise ValueError(f"{name} is too large to process safely.")
-                image = ImageOps.exif_transpose(image).convert("RGB")
-                original = io.BytesIO(); image.save(original, format="PNG")
-                scan = image.copy()
-                if scan.width < 1400:
-                    scale = 1400 / max(scan.width, 1)
-                    scan = scan.resize((int(scan.width * scale), int(scan.height * scale)), Image.Resampling.LANCZOS)
-                scan = ImageOps.autocontrast(scan, cutoff=1)
-                scan = ImageEnhance.Contrast(scan).enhance(1.25)
-                scan = scan.filter(ImageFilter.UnsharpMask(radius=1.5, percent=135, threshold=3))
-                encoded = base64.b64encode(self._png_bytes(scan)).decode()
-                images.append(encoded)
-                self._pending_user_images.append({"b64": base64.b64encode(original.getvalue()).decode(), "caption": name, "filename": name, "mime": "image/png"})
+                original_bytes, scan_bytes = prepare_uploaded_image(raw)
+                images.append(base64.b64encode(scan_bytes).decode())
+                self._pending_user_images.append({
+                    "b64": base64.b64encode(original_bytes).decode(),
+                    "caption": name,
+                    "filename": name,
+                    "mime": "image/png",
+                })
             elif mime == "application/pdf" or name.lower().endswith(".pdf"):
                 try:
                     text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
