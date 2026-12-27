@@ -122,6 +122,7 @@ class WebsiteAuthApiTests(unittest.TestCase):
         class FakeAgent:
             def __init__(self, root, email, chat_id, messages, slate_title, slate_content):
                 self.messages = list(messages)
+                self.vault = root["users"][email].setdefault("vault", {"memories": [], "chats": {}})
             def run(self, prompt, attachments):
                 self.messages.extend([
                     {"role": "user", "content": prompt, "images": []},
