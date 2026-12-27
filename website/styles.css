@@ -97,3 +97,13 @@
 
 .auth-back{border:1px solid #45414f;border-radius:10px;background:#222129;color:#d8d3e2;padding:10px;font:600 12px 'DM Sans';cursor:pointer}
 .auth-back:hover{border-color:#9381c8;color:#fff}
+
+/* YN-12 original identity */
+.brand-row{padding-bottom:18px}
+.brand-logo{display:block;width:142px;height:72px;object-fit:contain;object-position:left center}
+.topbar-title{gap:11px}
+.topbar-logo{width:92px;height:42px;object-fit:contain;object-position:left center}
+.welcome-logo{display:block;width:min(330px,76vw);height:auto;aspect-ratio:1200/760;object-fit:contain;margin:0 0 8px -10px;border-radius:18px}
+.auth-logo{display:block;width:min(290px,75vw);height:auto;aspect-ratio:1200/760;object-fit:contain;margin:0 auto 6px;border-radius:18px}
+.auth-card .eyebrow{text-align:center}
+@media(max-width:720px){.brand-logo{width:132px;height:66px}.topbar-logo{width:82px;height:38px}.welcome-logo{width:min(300px,82vw)}}
