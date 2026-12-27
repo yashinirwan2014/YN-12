@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import base64
 import datetime
+import io
 import json
+import mimetypes
 import os
 import threading
 import uuid
@@ -593,11 +595,19 @@ def comfyui_run(data: ComfyUIInput, email: str = Depends(current_email)):
             raise HTTPException(status_code=400, detail="Reference image is invalid.") from error
         if len(reference) > 8 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="Reference image exceeds 8 MB.")
+        try:
+            from PIL import Image
+            image = Image.open(io.BytesIO(reference)).convert("RGB")
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            reference = buffer.getvalue()
+        except Exception as error:
+            raise HTTPException(status_code=400, detail="Reference image could not be processed.") from error
     try:
         output, filename, category = run_workflow(data.kind, data.prompt, data.workflow, reference)
     except Exception as error:
         raise HTTPException(status_code=502, detail=f"ComfyUI workflow failed: {str(error)[:400]}") from error
-    media_type = "video/mp4" if category == "videos" else "image/gif" if category == "gifs" else "image/png"
+    media_type = mimetypes.guess_type(filename)[0] or ("video/mp4" if category == "videos" else "image/gif" if category == "gifs" else "image/png")
     return {
         "filename": filename,
         "category": category,
