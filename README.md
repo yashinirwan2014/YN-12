@@ -25,7 +25,7 @@ In ComfyUI:
 - Export each using **Save (API Format)** / the API workflow export.
 - In the positive-prompt text field, use the exact placeholder `__PROMPT__`.
 - For image-to-image workflows, set the Load Image node's image field to `__IMAGE__`.
-- Make the video workflow save a playable MP4, WebM, or MOV file.
+- Make the video workflow save a playable MP4 file.
 
 Upload the two API-format JSON files in the YN-12 sidebar. The app submits them to your local ComfyUI server. The video workflow must use a genuine video-generation model/node; a sequence of repeated still images is not motion generation.
 
