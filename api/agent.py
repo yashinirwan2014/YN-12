@@ -73,10 +73,45 @@ def _extract_document_content(name: str, mime: str, raw: bytes) -> str:
     else:
         raise ValueError(f"Unsupported analysis format: {suffix or mime}")
     extracted = "\\n".join(sections)
-    cap = 180_000
+    cap = 2_000_000
     if len(extracted) > cap:
-        extracted = extracted[:cap] + f"\\n[TRUNCATED at {cap:,} characters; extracted source was {len(extracted):,} characters. Staged analysis is required for the remainder.]"
+        extracted = extracted[:cap] + f"\\n[EXTRACTION CAP: {cap:,} characters; source contained {len(extracted):,}. Remaining content was not extracted in this pass.]"
     return extracted
+
+
+def _retrieve_document_chunks(text: str, query: str, limit: int = 36) -> tuple[str, dict]:
+    """Split long documents into overlapping chunks and retrieve query-relevant passages."""
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9_+-]{2,}", query.lower())
+    stop = {"the", "and", "for", "with", "from", "that", "this", "which", "what", "when", "where", "how", "into", "about", "make", "create", "please", "analyse", "analyze", "document", "study", "guide"}
+    terms = list(dict.fromkeys(w for w in words if w not in stop))[:60]
+    chunk_size, overlap = 2600, 350
+    chunks = []
+    start = 0
+    while start < len(text):
+        end = min(len(text), start + chunk_size)
+        piece = text[start:end]
+        if piece.strip():
+            lower = piece.lower()
+            score = sum(lower.count(term) * (2 if len(term) > 6 else 1) for term in terms)
+            if start < 3500:
+                score += 3
+            chunks.append((score, start, end, piece))
+        if end >= len(text):
+            break
+        start = end - overlap
+    chunks.sort(key=lambda item: (item[0], -item[1]), reverse=True)
+    chosen = sorted(chunks[:limit], key=lambda item: item[1])
+    retrieved = "\\n\\n".join(
+        f"[RETRIEVED EXTRACT | characters {start:,}-{end:,} | relevance {score}]\\n{piece}"
+        for score, start, end, piece in chosen
+    )
+    manifest = {
+        "characters_extracted": len(text),
+        "chunks_created": len(chunks),
+        "chunks_retrieved": len(chosen),
+        "coverage_percent_approx": round(min(100, sum(end-start for _, start, end, _ in chosen) / max(1, len(text)) * 100), 1),
+    }
+    return retrieved, manifest
 
 
 def _env(name: str, default: str = "") -> str:
@@ -260,7 +295,7 @@ class YN12Agent:
             name = str(item.get("name", "attachment"))[:160]
             mime = str(item.get("mime", "application/octet-stream"))
             raw = base64.b64decode(item.get("b64", ""), validate=True)
-            if len(raw) > 8 * 1024 * 1024: raise ValueError(f"{name} exceeds the 8 MB upload limit.")
+            if len(raw) > 20 * 1024 * 1024: raise ValueError(f"{name} exceeds the 20 MB per-file upload limit.")
             if mime.startswith("image/"):
                 image = Image.open(io.BytesIO(raw))
                 if image.width * image.height > 25_000_000:
@@ -276,7 +311,17 @@ class YN12Agent:
             elif mime == "application/pdf" or name.lower().endswith((".pdf", ".docx", ".xlsx", ".xlsm", ".pptx", ".csv", ".tsv", ".txt", ".md", ".py", ".json", ".html", ".css", ".js", ".xml", ".yaml", ".yml", ".log")):
                 try:
                     extracted = _extract_document_content(name, mime, raw)
-                    user_content += f"\\n\\n[EXTRACTED SOURCE BEGIN]\\n{extracted}\\n[EXTRACTED SOURCE END]"
+                    retrieved, manifest = _retrieve_document_chunks(extracted, prompt, limit=36)
+                    user_content += (
+                        f"\\n\\n[DOCUMENT INDEX | {name}]\\n"
+                        f"Extracted characters: {manifest['characters_extracted']:,}; "
+                        f"chunks created: {manifest['chunks_created']}; "
+                        f"chunks retrieved: {manifest['chunks_retrieved']}; "
+                        f"approximate text coverage in this pass: {manifest['coverage_percent_approx']}%. "
+                        "This is relevance-ranked retrieval, not a claim that every page was semantically reviewed. "
+                        "Ask for targeted follow-up passes when complete page coverage is required.\\n"
+                        f"[RETRIEVED SOURCE PASSAGES BEGIN]\\n{retrieved}\\n[RETRIEVED SOURCE PASSAGES END]"
+                    )
                 except Exception as error:
                     user_content += f"\\n\\n[Could not extract '{name}': {str(error)[:250]}]"
             else:
