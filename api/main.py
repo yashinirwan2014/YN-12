@@ -535,7 +535,7 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
         prompt = "You are in the YN-12 Website Builder. Create a complete responsive website for the user's request. Return one self-contained HTML code block with embedded CSS and JavaScript, then a brief note. Do not claim deployment.\n\n" + prompt
     elif data.mode == "slate":
         quick_sheet = bool(re.search(r"\b(one[- ]page|1[- ]page|quick revision|last[- ]minute revision|formula sheet|revision sheet)\b", prompt, re.I))
-        long_notes = bool(re.search(r"\\b(10\s*\\+\\s*pages?|detailed notes|comprehensive notes|full chapter notes|in[- ]depth notes)\\b", prompt, re.I))
+        long_notes = bool(re.search(r"\b(10\s*\+\s*pages?|detailed notes|comprehensive notes|full chapter notes|in[- ]depth notes)\b", prompt, re.I))
         if quick_sheet:
             slate_scope = (
                 "OUTPUT TYPE: ONE-PAGE QUICK REVISION SHEET. Keep it to one printed A4 page. "
