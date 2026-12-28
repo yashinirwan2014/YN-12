@@ -757,3 +757,7 @@ def build_docx_bytes(title: str, markdown_content: str) -> bytes:
     finally:
         if os.path.exists(tmp_docx):
             os.remove(tmp_docx)
+
+
+# Use the shared high-fidelity renderer for both Streamlit and website exports.
+from pdf_renderer import build_pdf_bytes, render_latex_png, normalise_math_delimiters as _normalise_math_delimiters
