@@ -526,65 +526,126 @@ def render_latex_png(latex_expr: str, out_path: str) -> bool:
         return False
 
 def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
+    """Render Markdown study notes with bold text and inline/display LaTeX."""
     pdf = FPDF()
-    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.set_margins(18, 17, 18)
+    pdf.set_auto_page_break(auto=True, margin=17)
     pdf.add_page()
     ttf_dir = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
     pdf.add_font("DejaVu", "", os.path.join(ttf_dir, "DejaVuSans.ttf"))
     pdf.add_font("DejaVu", "B", os.path.join(ttf_dir, "DejaVuSans-Bold.ttf"))
+    pdf.set_title(title)
+    pdf.set_author("YN-12")
 
-    pdf.set_font("DejaVu", "B", 18)
-    pdf.set_x(pdf.l_margin)
+    pdf.set_font("DejaVu", "B", 19)
+    pdf.set_text_color(40, 34, 66)
     pdf.multi_cell(0, 10, title)
-    pdf.ln(3)
+    pdf.set_draw_color(150, 132, 205)
+    y = pdf.get_y() + 1
+    pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
+    pdf.ln(7)
+    pdf.set_text_color(30, 30, 38)
 
-    parts = re.split(r'\$\$(.+?)\$\$', markdown_content, flags=re.DOTALL)
     temp_imgs = []
-    try:
-        for idx, part in enumerate(parts):
-            if idx % 2 == 1:
-                tmp_png = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
-                temp_imgs.append(tmp_png)
-                if render_latex_png(part, tmp_png):
-                    with Image.open(tmp_png) as im:
+    def inline_runs(text: str, base_size: float = 10.5):
+        # Preserve **bold** and render $inline LaTeX$ as actual math images.
+        tokens = re.split(r'(\*\*.*?\*\*|\$[^$]+\$)', text)
+        for token in tokens:
+            if not token:
+                continue
+            if token.startswith("**") and token.endswith("**"):
+                pdf.set_font("DejaVu", "B", base_size)
+                pdf.write(6.4, token[2:-2])
+                pdf.set_font("DejaVu", "", base_size)
+            elif token.startswith("$") and token.endswith("$") and not token.startswith("$$"):
+                tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
+                temp_imgs.append(tmp)
+                if render_latex_png(token[1:-1], tmp):
+                    with Image.open(tmp) as im:
                         px_w, px_h = im.size
-                    w_mm = min((px_w / 220.0) * 25.4, 165.0)
-                    h_mm = w_mm * (px_h / max(px_w, 1))
-                    if pdf.get_y() + h_mm + 6 > pdf.h - pdf.b_margin:
-                        pdf.add_page()
-                    pdf.image(tmp_png, x=(pdf.w - w_mm) / 2, w=w_mm)
-                    pdf.ln(4)
+                    h_mm = min(6.0, max(3.5, px_h / 220 * 25.4))
+                    w_mm = min(65.0, h_mm * px_w / max(px_h, 1))
+                    if pdf.get_x() + w_mm > pdf.w - pdf.r_margin:
+                        pdf.ln(6.4)
+                    pdf.image(tmp, x=pdf.get_x(), y=pdf.get_y() + 0.4, w=w_mm, h=h_mm)
+                    pdf.set_xy(pdf.get_x() + w_mm + 0.8, pdf.get_y())
                 else:
-                    pdf.set_font("DejaVu", "", 11)
-                    pdf.set_x(pdf.l_margin)
-                    pdf.multi_cell(0, 7, part.strip())
+                    pdf.set_font("DejaVu", "", base_size)
+                    pdf.write(6.4, token[1:-1])
             else:
-                for raw_line in part.splitlines():
-                    line = clean_inline_math(raw_line.strip()).replace("**", "")
-                    if not line:
-                        pdf.ln(3)
-                        continue
-                    pdf.set_x(pdf.l_margin)
-                    if line.startswith("### "):
-                        pdf.set_font("DejaVu", "B", 12)
-                        pdf.multi_cell(0, 7, line[4:])
-                    elif line.startswith("## "):
-                        pdf.set_font("DejaVu", "B", 14)
-                        pdf.multi_cell(0, 8, line[3:])
-                    elif line.startswith("# "):
-                        pdf.set_font("DejaVu", "B", 15)
-                        pdf.multi_cell(0, 9, line[2:])
-                    elif line.startswith("- ") or line.startswith("* "):
-                        pdf.set_font("DejaVu", "", 11)
-                        pdf.multi_cell(0, 6.5, "• " + line[2:])
-                    else:
-                        pdf.set_font("DejaVu", "", 11)
-                        pdf.multi_cell(0, 6.5, line)
+                pdf.set_font("DejaVu", "", base_size)
+                pdf.write(6.4, token)
+
+    try:
+        parts = re.split(r'(\$\$[\s\S]+?\$\$)', markdown_content)
+        for part in parts:
+            if not part:
+                continue
+            if part.startswith("$$") and part.endswith("$$"):
+                tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
+                temp_imgs.append(tmp)
+                if render_latex_png(part[2:-2], tmp):
+                    with Image.open(tmp) as im:
+                        px_w, px_h = im.size
+                    w_mm = min((px_w / 220.0) * 25.4, pdf.w - pdf.l_margin - pdf.r_margin)
+                    h_mm = w_mm * px_h / max(px_w, 1)
+                    if pdf.get_y() + h_mm + 5 > pdf.h - pdf.b_margin:
+                        pdf.add_page()
+                    pdf.image(tmp, x=(pdf.w - w_mm) / 2, w=w_mm)
+                    pdf.ln(5)
+                else:
+                    pdf.set_font("DejaVu", "", 10.5)
+                    pdf.multi_cell(0, 6.5, part[2:-2].strip())
+                continue
+
+            for raw_line in part.splitlines():
+                line = raw_line.rstrip()
+                stripped = line.strip()
+                if not stripped:
+                    pdf.ln(2.5)
+                    continue
+                if stripped in ("---", "***", "___"):
+                    pdf.set_draw_color(205, 201, 216)
+                    y = pdf.get_y() + 1
+                    pdf.line(pdf.l_margin, y, pdf.w - pdf.r_margin, y)
+                    pdf.ln(4)
+                    continue
+                heading = re.match(r'^(#{1,3})\s+(.*)$', stripped)
+                if heading:
+                    level = len(heading.group(1))
+                    pdf.ln(2 if level == 1 else 1)
+                    pdf.set_text_color(54, 43, 88)
+                    pdf.set_font("DejaVu", "B", {1: 15, 2: 12.5, 3: 11}[level])
+                    pdf.multi_cell(0, {1: 9, 2: 8, 3: 7}[level], heading.group(2))
+                    pdf.set_text_color(30, 30, 38)
+                    pdf.ln(1)
+                    continue
+                if stripped.startswith("> "):
+                    pdf.set_x(pdf.l_margin + 4)
+                    pdf.set_text_color(90, 78, 122)
+                    pdf.set_font("DejaVu", "", 10)
+                    inline_runs(stripped[2:])
+                    pdf.ln(7)
+                    pdf.set_text_color(30, 30, 38)
+                    continue
+                bullet = re.match(r'^(?:[-*+]|\d+[.)])\s+(.*)$', stripped)
+                if bullet:
+                    marker = "• " if stripped.startswith(("-", "*", "+")) else re.match(r'^\d+[.)]', stripped).group(0) + " "
+                    pdf.set_x(pdf.l_margin + 3)
+                    pdf.set_font("DejaVu", "", 10.5)
+                    pdf.write(6.5, marker)
+                    inline_runs(bullet.group(1))
+                    pdf.ln(7)
+                    continue
+                pdf.set_x(pdf.l_margin)
+                pdf.set_font("DejaVu", "", 10.5)
+                inline_runs(stripped)
+                pdf.ln(7)
         return bytes(pdf.output())
     finally:
-        for p in temp_imgs:
-            if os.path.exists(p):
-                os.remove(p)
+        for path in temp_imgs:
+            if os.path.exists(path):
+                os.remove(path)
 
 def build_docx_bytes(title: str, markdown_content: str) -> bytes:
     full_md = f"# {title}\n\n{markdown_content}"
