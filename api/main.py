@@ -126,7 +126,7 @@ class ChatInput(BaseModel):
     chat_id: str = Field(min_length=1, max_length=80)
     prompt: str = Field(min_length=1, max_length=20000)
     mode: str = Field(default="chat", max_length=30)
-    attachments: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
+    attachments: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
 
 
 class SlateInput(BaseModel):
