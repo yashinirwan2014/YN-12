@@ -91,7 +91,7 @@ def search_wikipedia_summary(topic: str) -> str:
 
 def search_web_results(query: str) -> str:
     try:
-        results = DDGS().text(query, max_results=5)
+        results = DDGS().text(query, max_results=12)
         if not results:
             return "No web results found."
         return "\\n\\n".join(
