@@ -133,9 +133,10 @@ class YN12Agent:
         self.tools_used.append(f"📚 Wikipedia ({topic})")
         return search_wikipedia_summary(topic)
 
-    def search_web(self, query: str) -> str:
-        self.tools_used.append(f"🌐 Web ({query})")
-        return search_web_results(query)
+    def search_web(self, query: str, max_results: int = 30, fetch_pages: int = 12) -> str:
+        """Search the web with adjustable breadth; inspect up to 15 HTML/PDF source pages. Use 20–40 results for broad research and targeted queries for separate subtopics."""
+        self.tools_used.append(f"🌐 Web ({query}; up to {max_results} results)")
+        return search_web_results(query, max_results=max_results, fetch_pages=fetch_pages)
 
     def open_slate(self, title: str, markdown_content: str) -> str:
         """Opens or updates the YN-12 Slate document workspace with Markdown and LaTeX."""
