@@ -1,5 +1,7 @@
 import unittest
 import json
+import os
+import tempfile
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -7,7 +9,7 @@ from fastapi.testclient import TestClient
 from api import main
 from api.agent import _safe_math
 from security import hash_password
-from yn12_core import clean_inline_math as _clean_inline_math, run_ollama_tool_loop, save_memory_in_vault, search_chats_in_vault
+from yn12_core import clean_inline_math as _clean_inline_math, run_ollama_tool_loop, save_memory_in_vault, search_chats_in_vault, render_latex_png, build_pdf_bytes, _normalise_math_delimiters
 
 
 class WebsiteAuthApiTests(unittest.TestCase):
@@ -115,6 +117,39 @@ class WebsiteAuthApiTests(unittest.TestCase):
 
     def test_latex_cleanup(self):
         self.assertEqual(_clean_inline_math("$" + chr(92) + "alpha + " + chr(92) + "beta$"), "α + β")
+
+    def test_latex_renderer_handles_common_math_and_matrices(self):
+        expressions = [
+            r"\frac{a+b}{c}", r"\sqrt{x^2+y^2}",
+            r"\int_0^\infty e^{-x}\,dx",
+            r"\sum_{i=1}^{n} i", r"\mathrm{NaCl} \rightarrow \mathrm{Na^+}+\mathrm{Cl^-}",
+            r"\begin{bmatrix}a&b\\c&d\end{bmatrix}",
+            r"\begin{cases}x^2,&x>0\\-x,&x\leq0\end{cases}",
+        ]
+        for expression in expressions:
+            with self.subTest(expression=expression):
+                path = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
+                try:
+                    self.assertTrue(render_latex_png(expression, path))
+                    self.assertGreater(os.path.getsize(path), 100)
+                finally:
+                    if os.path.exists(path):
+                        os.remove(path)
+
+    def test_pdf_accepts_latex_delimiters_and_unicode_symbols(self):
+        source = (
+            "## Formulae and symbols\n"
+            "Inline: \\(E=mc^2\\), Greek: α β γ Δ θ λ Ω, "
+            "arrows: → ⇒, signs: ≤ ≥ ≠ × ± ∞, degree: 30°.\n\n"
+            "\\[\\frac{1}{2}mv^2 = \\int F\\,dx\\]\n\n"
+            "$\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}$\n"
+        )
+        normalized = _normalise_math_delimiters(source)
+        self.assertIn("$E=mc^2$", normalized)
+        self.assertIn("$", normalized)
+        pdf_bytes = build_pdf_bytes("Unicode + LaTeX test", source)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        self.assertGreater(len(pdf_bytes), 1500)
 
     def test_shared_ollama_tool_loop_runs_tool_and_returns_final_message(self):
         class FakeResponse:
