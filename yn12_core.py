@@ -296,7 +296,7 @@ def run_cloudflare_chat_tool_loop(
             headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=180) as response:
+        with urllib.request.urlopen(request, timeout=45) as response:
             result = json.loads(response.read().decode("utf-8"))
         choices = result.get("choices") or []
         if not choices or not isinstance(choices[0].get("message"), dict):
