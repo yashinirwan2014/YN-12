@@ -534,7 +534,18 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
     elif data.mode == "website":
         prompt = "You are in the YN-12 Website Builder. Create a complete responsive website for the user's request. Return one self-contained HTML code block with embedded CSS and JavaScript, then a brief note. Do not claim deployment.\n\n" + prompt
     elif data.mode == "slate":
-        prompt = "You are in the YN-12 Slate document workspace. Create the complete requested document, with a clear title, well-structured headings, accurate and useful content, and Markdown formatting. Use the open_slate tool to put the finished document into YN-12 Slate so it can be edited and exported as PDF or DOCX. Do not merely describe what the document should contain.\n\n" + prompt
+        prompt = (
+            "You are creating a substantial, publication-quality study document for YN-12 Slate. "
+            "Do not give a short overview or generic notes. Produce complete, detailed, exam-useful content. "
+            "Use a clear title, logical chapter and section hierarchy, **bold** key terms and results, "
+            "Markdown lists, and LaTeX for important equations. Use inline math as $...$ and standalone equations as $$...$$. "
+            "Explain symbols, assumptions, units, derivations, and when each formula applies. Include worked examples, "
+            "common errors, conceptual checks, and a concise revision section where relevant. For PYQ banks, distinguish "
+            "verified past-paper questions from newly written practice; never invent a year, set, source, or claim that a "
+            "question appeared in CBSE if it cannot be verified. For each numerical, show givens, required quantity, "
+            "formula, substitution, calculation, and final answer with units. Call open_slate with the complete Markdown "
+            "document before finishing. Do not merely describe the document.\n\n" + prompt
+        )
 
     try:
         user_images = []
@@ -581,6 +592,20 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
                           {"role": "assistant", "content": reply, "tools": agent.tools_used, "images": agent.images, "videos": agent.videos}]}
         else:
             raise HTTPException(status_code=502, detail=f"YN-12 could not complete this request: {str(error)[:500]}") from error
+
+    if data.mode == "slate":
+        # Save the final Markdown answer when the model does not invoke open_slate.
+        previous_slate = saved.get("slate_content", "") if isinstance(saved, dict) else ""
+        if not agent.slate_content.strip() or agent.slate_content == previous_slate:
+            document = str(result.get("reply", "")).strip()
+            if document:
+                agent.slate_content = document[:200000]
+                if agent.slate_title == "Untitled Document":
+                    heading = re.search(r"^#\\s+(.+)$", document, re.MULTILINE)
+                    if heading:
+                        agent.slate_title = heading.group(1).strip()[:200]
+                result["slate_title"] = agent.slate_title
+                result["slate_content"] = agent.slate_content
 
     messages = result.get("messages", [])
     if agent.vault.get("memories", []) != memories_before:
