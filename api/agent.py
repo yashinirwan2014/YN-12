@@ -290,6 +290,28 @@ class YN12Agent:
                     history_item["images"] = item["images"]
                 history.append(history_item)
         user_content = prompt
+        study_request = bool(re.search(
+            r"\b(notes|study guide|revision sheet|formula sheet|question bank|pyq|previous[- ]year|past paper|chapter notes)\b",
+            prompt.lower(),
+        ))
+        if study_request:
+            study_sources = search_web_results(
+                f"CBSE Class 12 {prompt} official NCERT CBSE question papers marking schemes",
+                max_results=12,
+                fetch_pages=5,
+            )
+            user_content += (
+                "\n\n[RESEARCH SOURCES FOR THIS STUDY DOCUMENT]\n"
+                + study_sources
+                + "\n\nUse only identifiable, verifiable PYQs from these sources. "
+                  "Never invent a year, set, question wording, marks or answer key. "
+                  "If the search does not verify actual PYQs, state that clearly and label any "
+                  "newly written questions as practice—not PYQs. Include source URLs and paper years. "
+                  "Organise notes with clear headings, properly formatted Markdown tables, "
+                  "definitions, formulae with symbol meanings and units, worked examples, "
+                  "common mistakes, and an exam-style question section. "
+                  "Do not leave raw LaTeX delimiters, Markdown markers or explanatory bracket clutter."
+            )
         images = []
         for item in attachments:
             name = str(item.get("name", "attachment"))[:160]
@@ -337,7 +359,7 @@ class YN12Agent:
 
         history, message = run_cloudflare_chat_tool_loop(
             history, _env("CF_ACCOUNT_ID"), _env("CF_API_TOKEN"),
-            self.tools, execute_tool, model=model, max_calls=5
+            self.tools, execute_tool, model=model, max_calls=4
         )
         reply = message.get("content", "")
         self.messages.append({"role": "user", "content": prompt, "images": self._pending_user_images})
