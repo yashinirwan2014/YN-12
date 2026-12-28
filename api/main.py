@@ -508,7 +508,7 @@ def get_job(job_id: str, email: str = Depends(current_email)):
 def chat(data: ChatInput, email: str = Depends(current_email)):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", data.chat_id):
         raise HTTPException(status_code=400, detail="Invalid chat identifier.")
-    if data.mode not in ("chat", "image", "video", "python", "website"):
+    if data.mode not in ("chat", "image", "video", "python", "website", "slate"):
         raise HTTPException(status_code=400, detail="Unsupported workspace mode.")
     if not data.prompt.strip():
         raise HTTPException(status_code=400, detail="Enter a message first.")
@@ -533,6 +533,8 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
         prompt = "You are in the YN-12 Python workspace. Write or explain Python code for the user's request. When code is requested, return one complete Python code block and a brief explanation. Do not claim to have executed it.\n\n" + prompt
     elif data.mode == "website":
         prompt = "You are in the YN-12 Website Builder. Create a complete responsive website for the user's request. Return one self-contained HTML code block with embedded CSS and JavaScript, then a brief note. Do not claim deployment.\n\n" + prompt
+    elif data.mode == "slate":
+        prompt = "You are in the YN-12 Slate document workspace. Create the complete requested document, with a clear title, well-structured headings, accurate and useful content, and Markdown formatting. Use the open_slate tool to put the finished document into YN-12 Slate so it can be edited and exported as PDF or DOCX. Do not merely describe what the document should contain.\n\n" + prompt
 
     try:
         user_images = []
