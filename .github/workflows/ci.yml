@@ -33,4 +33,4 @@ jobs:
       - name: Check website JavaScript syntax
         run: node --check website/app.js
       - name: Check website files exist
-        run: test -s website/index.html && test -s website/styles.css && test -s website/README.md
+        run: test -s website/index.html && test -s website/styles.css && test -s website/app.js
