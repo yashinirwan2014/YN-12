@@ -20,6 +20,65 @@ from gradio_client import Client, handle_file
 from yn12_core import build_pdf_bytes, build_docx_bytes, prepare_uploaded_image, cloudflare_flux_image, wan22_image_to_video, export_google_doc, run_cloudflare_chat_tool_loop, current_time_ist, search_wikipedia_summary, search_web_results, save_memory_in_vault, search_chats_in_vault, safe_calculate_math as _safe_math
 
 
+
+def _extract_document_content(name: str, mime: str, raw: bytes) -> str:
+    """Extract searchable text and structural metadata from supported study files."""
+    suffix = os.path.splitext(name.lower())[1]
+    sections = [f"FILE: {name} | SIZE: {len(raw):,} bytes"]
+    if suffix == ".pdf" or mime == "application/pdf":
+        reader = PdfReader(io.BytesIO(raw))
+        sections.append(f"PDF PAGE COUNT: {len(reader.pages)}")
+        for page_no, page in enumerate(reader.pages, 1):
+            try:
+                page_text = page.extract_text(extraction_mode="layout") or page.extract_text() or ""
+            except Exception as exc:
+                page_text = f"[EXTRACTION ERROR: {str(exc)[:160]}]"
+            sections.append(f"--- PAGE {page_no} ---\\n{page_text}")
+        if not any(len(x) > 30 for x in sections[2:]):
+            sections.append("WARNING: scanned/image-only PDF; OCR is required.")
+    elif suffix == ".docx":
+        from docx import Document
+        doc = Document(io.BytesIO(raw))
+        sections.append(f"DOCX PARAGRAPHS: {len(doc.paragraphs)} | TABLES: {len(doc.tables)}")
+        sections.extend(p.text for p in doc.paragraphs if p.text.strip())
+        for i, table in enumerate(doc.tables, 1):
+            sections.append(f"--- TABLE {i} ---")
+            sections.extend(" | ".join(cell.text.replace("\\n", " ") for cell in row.cells) for row in table.rows)
+    elif suffix in (".xlsx", ".xlsm"):
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        for ws in wb.worksheets:
+            sections.append(f"--- SHEET: {ws.title} | DIMENSIONS: {ws.max_row} rows x {ws.max_column} columns ---")
+            for row in ws.iter_rows(values_only=True):
+                vals = ["" if v is None else str(v) for v in row]
+                if any(vals):
+                    sections.append(" | ".join(vals))
+        wb.close()
+    elif suffix == ".pptx":
+        from pptx import Presentation
+        deck = Presentation(io.BytesIO(raw))
+        sections.append(f"POWERPOINT SLIDE COUNT: {len(deck.slides)}")
+        for i, slide in enumerate(deck.slides, 1):
+            vals = [shape.text for shape in slide.shapes if getattr(shape, "has_text_frame", False) and shape.text.strip()]
+            sections.append(f"--- SLIDE {i} ---\\n" + "\\n".join(vals))
+    elif suffix in (".csv", ".tsv"):
+        import csv
+        rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig", errors="replace")), dialect=csv.excel_tab if suffix == ".tsv" else csv.excel))
+        sections.append(f"DATASET ROWS: {max(0, len(rows)-1)} | COLUMNS: {len(rows[0]) if rows else 0}")
+        if rows:
+            sections.append("HEADERS: " + " | ".join(rows[0]))
+            sections.extend(" | ".join(row) for row in rows[1:])
+    elif suffix in (".txt", ".md", ".py", ".json", ".html", ".css", ".js", ".xml", ".yaml", ".yml", ".log") or mime.startswith("text/"):
+        sections.append(raw.decode("utf-8-sig", errors="replace"))
+    else:
+        raise ValueError(f"Unsupported analysis format: {suffix or mime}")
+    extracted = "\\n".join(sections)
+    cap = 180_000
+    if len(extracted) > cap:
+        extracted = extracted[:cap] + f"\\n[TRUNCATED at {cap:,} characters; extracted source was {len(extracted):,} characters. Staged analysis is required for the remainder.]"
+    return extracted
+
+
 def _env(name: str, default: str = "") -> str:
     return os.getenv(name, default).strip()
 
@@ -213,16 +272,14 @@ class YN12Agent:
                     "filename": name,
                     "mime": "image/png",
                 })
-            elif mime == "application/pdf" or name.lower().endswith(".pdf"):
+            elif mime == "application/pdf" or name.lower().endswith((".pdf", ".docx", ".xlsx", ".xlsm", ".pptx", ".csv", ".tsv", ".txt", ".md", ".py", ".json", ".html", ".css", ".js", ".xml", ".yaml", ".yml", ".log")):
                 try:
-                    text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(raw)).pages)
-                    user_content += f"\n\n[Extracted PDF: {name}]\n{text[:50000]}"
+                    extracted = _extract_document_content(name, mime, raw)
+                    user_content += f"\\n\\n[EXTRACTED SOURCE BEGIN]\\n{extracted}\\n[EXTRACTED SOURCE END]"
                 except Exception as error:
-                    user_content += f"\n\n[Could not extract PDF '{name}': {str(error)[:250]}]"
-            elif mime.startswith("text/") or name.lower().endswith((".txt", ".md", ".py", ".json", ".csv", ".html", ".css", ".js")):
-                user_content += f"\n\n[Uploaded file: {name}]\n{raw.decode('utf-8', errors='replace')[:20000]}"
+                    user_content += f"\\n\\n[Could not extract '{name}': {str(error)[:250]}]"
             else:
-                user_content += f"\n\n[Attached file: {name}; unsupported for text extraction]"
+                user_content += f"\\n\\n[Attached file: {name}; unsupported for text extraction]"
         user_message = {"role": "user", "content": user_content}
         if images: user_message["images"] = images
         history.append(user_message)
