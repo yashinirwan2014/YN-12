@@ -179,7 +179,7 @@ class YN12Agent:
             "formula conditions, symbol definitions, SI units, worked examples, conceptual checks, question archetypes, "
             "common errors and revision summaries. For quick sheets, prioritize completeness and concise tables. "
             "Use open_slate to save the complete document, not an outline, and preserve LaTeX and labelled callouts. "
-            "Use tools when useful.\\n"
+            "Use tools when useful.\n"
             + "USER MEMORY:\n" + ("\n".join("- " + m for m in memories) or "None") + "\n"
             + "RECENT SAVED CHATS:\n" + ("\n".join(recent) or "None") + "\n"
             + "Call save_memory when asked to remember. Use search_past_chats for prior conversation questions. "
