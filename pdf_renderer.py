@@ -37,12 +37,19 @@ def _compatible(expr: str) -> str:
 
 def _render_environment(expr: str, path: str, fontsize: int = 17) -> bool:
     match = re.search(
-        r"\\begin\{(matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|cases|aligned|gathered)\}(.*?)\\end\{\1\}",
+        r"\\begin\{(matrix|smallmatrix|array|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|cases|aligned|gathered|align\*?|gather\*?|multline\*?)\}(.*?)\\end\{\1\}",
         expr, flags=re.S,
     )
     if not match:
         return False
     env, body = match.group(1), match.group(2)
+    if env == "array":
+        body = re.sub(r"^\s*\{[lcr|]+\}", "", body)
+        env = "matrix"
+    elif env == "smallmatrix":
+        env = "matrix"
+    elif env in ("align", "align*", "gather", "gather*", "multline", "multline*"):
+        env = "aligned" if env.startswith("align") else "gathered"
     rows = [row.strip() for row in re.split(r"\\\\", body) if row.strip()]
     if not rows:
         return False
