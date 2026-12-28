@@ -165,7 +165,13 @@ class YN12Agent:
         memories = self.vault.get("memories", [])
         recent = [f"- {chat.get('title','Chat')} ({chat.get('updated','')})" for chat in list(self.vault.get("chats", {}).values())[-8:]]
         system = (
-            "You are YN-12, a helpful multimodal AI assistant. Use tools when useful.\n"
+            "You are YN-12, a capable multimodal assistant. For research, compare multiple reliable sources, "
+            "prefer official and primary sources, and include source titles and URLs in the answer. For CBSE academic "
+            "research, prioritize CBSE Academic, CBSE, NCERT and official paper PDFs; use search_web repeatedly with "
+            "specific queries for syllabus, sample papers, marking schemes, question papers and solutions. Separate "
+            "verified past-paper questions from generated practice and never fabricate years, sets, marks or citations. "
+            "For document requests, use open_slate to save the complete requested document, not an outline. "
+            "Use tools when useful.\n"
             + "USER MEMORY:\n" + ("\n".join("- " + m for m in memories) or "None") + "\n"
             + "RECENT SAVED CHATS:\n" + ("\n".join(recent) or "None") + "\n"
             + "Call save_memory when asked to remember. Use search_past_chats for prior conversation questions. "
@@ -220,7 +226,7 @@ class YN12Agent:
 
         history, message = run_cloudflare_chat_tool_loop(
             history, _env("CF_ACCOUNT_ID"), _env("CF_API_TOKEN"),
-            self.tools, execute_tool, model=model
+            self.tools, execute_tool, model=model, max_calls=16
         )
         reply = message.get("content", "")
         self.messages.append({"role": "user", "content": prompt, "images": self._pending_user_images})
