@@ -13,3 +13,4 @@ gradio_client>=1.10.0
 python-docx
 openpyxl
 python-pptx
+markdown2>=2.5,<3.0
