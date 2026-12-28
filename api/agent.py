@@ -310,6 +310,7 @@ class YN12Agent:
                   "Organise notes with clear headings, properly formatted Markdown tables, "
                   "definitions, formulae with symbol meanings and units, worked examples, "
                   "common mistakes, and an exam-style question section. "
+                  "For the current CBSE Class 12 2026–27 session, use 2027 as the board-exam target; verify the current official syllabus rather than reusing an old year. "
                   "Do not leave raw LaTeX delimiters, Markdown markers or explanatory bracket clutter."
             )
         images = []
