@@ -256,7 +256,7 @@ def run_ollama_tool_loop(
 def run_cloudflare_chat_tool_loop(
     messages: list[dict], account_id: str, api_token: str,
     tools: list[dict], tool_handler, model: str = "@cf/google/gemma-4-26b-a4b-it",
-    max_calls: int = 8,
+    max_calls: int = 8, max_tokens: int = 4096,
 ) -> tuple[list[dict], dict]:
     """Run YN-12 chat and tool calls through Cloudflare Workers AI's OpenAI-compatible API."""
     if not account_id or not api_token:
@@ -289,6 +289,7 @@ def run_cloudflare_chat_tool_loop(
             "tool_choice": "auto",
             "stream": False,
             "temperature": 0.6,
+            "max_tokens": max(256, min(int(max_tokens), 8192)),
         }
         request = urllib.request.Request(
             endpoint,
