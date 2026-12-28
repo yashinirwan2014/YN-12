@@ -90,8 +90,13 @@ def search_wikipedia_summary(topic: str) -> str:
         return f"Wikipedia error: {error}"
 
 
-def search_web_results(query: str) -> str:
-    """Search the web and extract readable text from several result pages."""
+def search_web_results(query: str, max_results: int = 30, fetch_pages: int = 12) -> str:
+    """Search broadly, inspect HTML/PDF sources, and return a source-led research bundle.
+
+    Limits are adjustable by the agent but bounded to protect the free hosting instance.
+    """
+    from pypdf import PdfReader
+
     class TextExtractor(HTMLParser):
         SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header"}
         def __init__(self):
@@ -106,44 +111,73 @@ def search_web_results(query: str) -> str:
                 self.skip_depth -= 1
         def handle_data(self, data):
             if not self.skip_depth:
-                value = re.sub(r"\s+", " ", data).strip()
+                value = re.sub(r"\\s+", " ", data).strip()
                 if value:
                     self.parts.append(value)
 
     try:
-        results = DDGS().text(query, max_results=15)
+        max_results = max(5, min(int(max_results), 40))
+        fetch_pages = max(0, min(int(fetch_pages), 15))
+        results = list(DDGS().text(query, max_results=max_results))
         if not results:
-            return "No web results found."
-        output = [f"WEB RESEARCH QUERY: {query}"]
+            return "No web results found. Try a narrower query or alternate wording."
+        output = [
+            f"WEB RESEARCH QUERY: {query}",
+            f"SEARCH RESULTS RETURNED: {len(results)} (requested maximum {max_results})",
+            "SOURCE LEDGER: Each numbered source below has a title and URL. Search snippets are leads, not verified evidence."
+        ]
         for index, item in enumerate(results, 1):
             title = item.get("title", "")
             snippet = item.get("body", "")
             url = item.get("href", "")
             output.append(f"\nSOURCE {index}: {title}\nURL: {url}\nSEARCH SNIPPET: {snippet}")
-            # Fetch a limited number of result pages to inspect actual page text,
-            # rather than relying only on search-engine snippets.
-            if index <= 6 and url.startswith(("https://", "http://")):
-                try:
-                    request = urllib.request.Request(
-                        url,
-                        headers={"User-Agent": "Mozilla/5.0 (compatible; YN12Research/1.0)"},
-                    )
-                    with urllib.request.urlopen(request, timeout=8) as response:
-                        content_type = response.headers.get("Content-Type", "").lower()
-                        if "text/html" in content_type or "application/xhtml" in content_type:
-                            raw = response.read(1_000_000).decode("utf-8", errors="ignore")
-                            parser = TextExtractor()
-                            parser.feed(raw)
-                            page_text = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
-                            if page_text:
-                                output.append("PAGE EXTRACT: " + page_text[:4500])
-                except Exception as fetch_error:
-                    output.append("PAGE FETCH NOTE: " + str(fetch_error)[:180])
-        output.append("\nRESEARCH RULES: Verify dates and paper/set labels from the source itself. Prefer official sources. Treat snippets as leads, not proof. Clearly disclose inaccessible pages and conflicting sources.")
-        return "\n".join(output)[:42000]
+            if index > fetch_pages or not url.startswith(("https://", "http://")):
+                continue
+            try:
+                request = urllib.request.Request(
+                    url,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; YN12Research/2.0)"},
+                )
+                with urllib.request.urlopen(request, timeout=12) as response:
+                    content_type = response.headers.get("Content-Type", "").lower()
+                    final_url = response.geturl()
+                    if "application/pdf" in content_type or final_url.lower().split("?")[0].endswith(".pdf"):
+                        raw = response.read(3_000_000)
+                        try:
+                            reader = PdfReader(io.BytesIO(raw))
+                            page_count = len(reader.pages)
+                            output.append(f"PDF SOURCE: {final_url}\nPDF PAGE COUNT: {page_count}")
+                            page_budget = min(page_count, 60)
+                            for page_no in range(page_budget):
+                                page_text = reader.pages[page_no].extract_text() or ""
+                                if page_text.strip():
+                                    output.append(f"PDF PAGE {page_no + 1}: {page_text[:2500]}")
+                            if page_count > page_budget:
+                                output.append(f"PDF NOTE: inspected first {page_budget} of {page_count} pages in this search pass; retrieve remaining pages in targeted follow-up searches.")
+                            if not any(line.startswith("PDF PAGE ") for line in output[-page_budget-1:]):
+                                output.append("PDF WARNING: no extractable text; likely scanned and requires OCR.")
+                        except Exception as pdf_error:
+                            output.append("PDF EXTRACTION NOTE: " + str(pdf_error)[:180])
+                    elif "text/html" in content_type or "application/xhtml" in content_type:
+                        raw = response.read(1_500_000).decode("utf-8", errors="ignore")
+                        parser = TextExtractor()
+                        parser.feed(raw)
+                        page_text = re.sub(r"\\s+", " ", " ".join(parser.parts)).strip()
+                        if page_text:
+                            output.append("PAGE EXTRACT: " + page_text[:8000])
+                    else:
+                        output.append("PAGE NOTE: source is not HTML or PDF; metadata/snippet retained.")
+            except Exception as fetch_error:
+                output.append("PAGE FETCH NOTE: " + str(fetch_error)[:180])
+        output.append(
+            "\nRESEARCH RULES: Verify dates, authors, paper/set labels and claims from the source itself. "
+            "Prefer official/primary sources. Distinguish search snippets from inspected page text. "
+            "Do not claim all PDF pages were inspected unless the page coverage says so. "
+            "Disclose blocked, scanned, truncated or inaccessible sources and conflicting evidence."
+        )
+        return "\n".join(output)[:100000]
     except Exception as error:
         return f"Web search error: {error}"
-
 
 def save_memory_in_vault(vault: dict, fact: str) -> str:
     fact = fact.strip()[:2000]
