@@ -538,11 +538,13 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
             "You are creating a substantial, publication-quality study document for YN-12 Slate. "
             "Do not give a short overview or generic notes. Produce complete, detailed, exam-useful content. "
             "Use a clear title, logical chapter and section hierarchy, **bold** key terms and results, "
-            "Markdown lists, and LaTeX for important equations. Use inline math as $...$ and standalone equations as $$...$$. "
+            "Markdown lists and tables, and LaTeX for important equations. Use inline math as $...$ and standalone equations as $...$. "
+            "Create visually scannable notes using labelled Markdown blockquotes: > **Important:**, > **Exam tip:**, "
+            "> **Common mistake:**, > **Formula:** and > **Remember:** so the PDF exporter can render colour-coded callout panels. "
             "Explain symbols, assumptions, units, derivations, and when each formula applies. Include worked examples, "
-            "common errors, conceptual checks, and a concise revision section where relevant. For PYQ banks, distinguish "
-            "verified past-paper questions from newly written practice; never invent a year, set, source, or claim that a "
-            "question appeared in CBSE if it cannot be verified. For each numerical, show givens, required quantity, "
+            "common errors, conceptual checks, chapter summaries, and concise revision sheets where relevant. For PYQ banks, "
+            "distinguish verified past-paper questions from newly written practice; never invent a year, set, source, or claim "
+            "that a question appeared in CBSE if it cannot be verified. For each numerical, show givens, required quantity, "
             "formula, substitution, calculation, and final answer with units. Call open_slate with the complete Markdown "
             "document before finishing. Do not merely describe the document.\n\n" + prompt
         )
