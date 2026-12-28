@@ -165,7 +165,7 @@ def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
         html = _markdown_html(protected)
         for token, (path, display) in token_map.items():
             replacement = (
-                f'<p align="center"><img src="{path}"/></p>'
+                f'<img src="{path}" width="125"/>'
                 if display else f'<img src="{path}" height="18"/>'
             )
             html = html.replace(token, replacement)
