@@ -10,3 +10,6 @@ matplotlib
 pypandoc
 pypandoc_binary
 gradio_client>=1.10.0
+python-docx
+openpyxl
+python-pptx
