@@ -527,9 +527,11 @@ def render_latex_png(latex_expr: str, out_path: str) -> bool:
 
 def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
     """Render Markdown study notes with bold text and inline/display LaTeX."""
+    quick_mode = "<!-- YN12_QUICK_REVISION -->" in markdown_content
+    markdown_content = markdown_content.replace("<!-- YN12_QUICK_REVISION -->", "").strip()
     pdf = FPDF()
-    pdf.set_margins(18, 17, 18)
-    pdf.set_auto_page_break(auto=True, margin=17)
+    pdf.set_margins(10 if quick_mode else 18, 9 if quick_mode else 17, 10 if quick_mode else 18)
+    pdf.set_auto_page_break(auto=True, margin=9 if quick_mode else 17)
     pdf.add_page()
     ttf_dir = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
     pdf.add_font("DejaVu", "", os.path.join(ttf_dir, "DejaVuSans.ttf"))
@@ -537,25 +539,32 @@ def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
     pdf.set_title(title)
     pdf.set_author("YN-12")
 
-    pdf.set_fill_color(34, 39, 78)
-    pdf.rect(0, 0, pdf.w, 48, style="F")
-    pdf.set_xy(18, 9)
-    pdf.set_font("DejaVu", "B", 8)
-    pdf.set_text_color(190, 181, 255)
-    pdf.cell(0, 5, "YN-12  |  LEARNING STUDIO")
-    pdf.set_xy(18, 19)
-    pdf.set_font("DejaVu", "B", 19)
-    pdf.set_text_color(255, 255, 255)
-    pdf.multi_cell(pdf.w-36, 9, title)
-    pdf.set_xy(18, 39)
-    pdf.set_font("DejaVu", "", 8)
-    pdf.set_text_color(222, 224, 241)
-    pdf.cell(0, 4, "CONCEPTS  •  FORMULAE  •  EXAM PRACTICE")
-    pdf.set_y(56)
+    if not quick_mode:
+        pdf.set_fill_color(34, 39, 78)
+        pdf.rect(0, 0, pdf.w, 48, style="F")
+        pdf.set_xy(18, 9)
+        pdf.set_font("DejaVu", "B", 8)
+        pdf.set_text_color(190, 181, 255)
+        pdf.cell(0, 5, "YN-12  |  LEARNING STUDIO")
+        pdf.set_xy(18, 19)
+        pdf.set_font("DejaVu", "B", 19)
+        pdf.set_text_color(255, 255, 255)
+        pdf.multi_cell(pdf.w-36, 9, title)
+        pdf.set_xy(18, 39)
+        pdf.set_font("DejaVu", "", 8)
+        pdf.set_text_color(222, 224, 241)
+        pdf.cell(0, 4, "CONCEPTS  •  FORMULAE  •  EXAM PRACTICE")
+        pdf.set_y(56)
+    else:
+        pdf.set_font("DejaVu", "B", 12)
+        pdf.set_fill_color(34, 39, 78)
+        pdf.set_text_color(255, 255, 255)
+        pdf.cell(0, 8, title[:90], fill=True, ln=1)
+        pdf.ln(1)
     pdf.set_text_color(30, 30, 38)
 
     temp_imgs = []
-    def inline_runs(text: str, base_size: float = 10.5):
+    def inline_runs(text: str, base_size: float = 8.1 if quick_mode else 10.5):
         # Preserve **bold** and render $inline LaTeX$ as actual math images.
         tokens = re.split(r'(\*\*.*?\*\*|\$[^$]+\$)', text)
         for token in tokens:
@@ -606,7 +615,7 @@ def build_pdf_bytes(title: str, markdown_content: str) -> bytes:
                     pdf.image(tmp, x=(pdf.w - w_mm) / 2, y=y+4, w=w_mm)
                     pdf.set_y(y+h_mm+11)
                 else:
-                    pdf.set_font("DejaVu", "", 10.5)
+                    pdf.set_font("DejaVu", "", 8.2 if quick_mode else 10.5)
                     pdf.multi_cell(0, 6.5, part[2:-2].strip())
                 continue
 
