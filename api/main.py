@@ -539,6 +539,7 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
         if quick_sheet:
             slate_scope = (
                 "OUTPUT TYPE: ONE-PAGE QUICK REVISION SHEET. Keep it to one printed A4 page. "
+                "Start the Markdown document with the exact marker <!-- YN12_QUICK_REVISION --> so the PDF exporter uses its compact one-page layout. "
                 "Use compact but readable content, dense two-column-style sections using short headings and tables. "
                 "Include every high-priority in-syllabus formula with symbol meanings and SI units, key graphs/laws, "
                 "common question archetypes, the first step or method for each archetype, high-frequency traps, and "
