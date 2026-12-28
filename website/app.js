@@ -315,7 +315,7 @@ function newChat() {
 }
 
 async function fileToPayload(file) {
-  if (file.size > 8 * 1024 * 1024) throw new Error(file.name + " is larger than 8 MB.");
+  if (file.size > 20 * 1024 * 1024) throw new Error(file.name + " is larger than 20 MB.");
   const dataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
