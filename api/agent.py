@@ -337,7 +337,7 @@ class YN12Agent:
 
         history, message = run_cloudflare_chat_tool_loop(
             history, _env("CF_ACCOUNT_ID"), _env("CF_API_TOKEN"),
-            self.tools, execute_tool, model=model, max_calls=16
+            self.tools, execute_tool, model=model, max_calls=5
         )
         reply = message.get("content", "")
         self.messages.append({"role": "user", "content": prompt, "images": self._pending_user_images})
