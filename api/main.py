@@ -534,19 +534,44 @@ def chat(data: ChatInput, email: str = Depends(current_email)):
     elif data.mode == "website":
         prompt = "You are in the YN-12 Website Builder. Create a complete responsive website for the user's request. Return one self-contained HTML code block with embedded CSS and JavaScript, then a brief note. Do not claim deployment.\n\n" + prompt
     elif data.mode == "slate":
+        quick_sheet = bool(re.search(r"\\b(one[- ]page|1[- ]page|quick revision|last[- ]minute revision|formula sheet|revision sheet)\\b", prompt, re.I))
+        long_notes = bool(re.search(r"\\b(10\\s*\\+\\s*pages?|detailed notes|comprehensive notes|full chapter notes|in[- ]depth notes)\\b", prompt, re.I))
+        if quick_sheet:
+            slate_scope = (
+                "OUTPUT TYPE: ONE-PAGE QUICK REVISION SHEET. Keep it to one printed A4 page. "
+                "Use compact but readable content, dense two-column-style sections using short headings and tables. "
+                "Include every high-priority in-syllabus formula with symbol meanings and SI units, key graphs/laws, "
+                "common question archetypes, the first step or method for each archetype, high-frequency traps, and "
+                "a tiny checklist. Prioritize completeness over prose; do not add long explanations or worked examples. "
+                "Do not silently omit a formula: if the scope is too broad, clearly state the chapter/topic boundary."
+            )
+        elif long_notes:
+            slate_scope = (
+                "OUTPUT TYPE: COMPREHENSIVE DETAILED NOTES, AT LEAST 10 A4 PAGES when the requested scope supports it. "
+                "Develop every syllabus subtopic in depth: intuition, definitions, laws, derivations, formula conditions, "
+                "symbols and units, diagrams described clearly, solved conceptual and numerical examples, question types, "
+                "common misconceptions, exam-style practice with worked answers, and end-of-section recap. "
+                "Do not pad or repeat; page count must come from substantive coverage. If scope is only one small topic, "
+                "explain that honestly rather than inventing material."
+            )
+        else:
+            slate_scope = (
+                "Choose a suitable depth for the request. If it asks for detailed notes, provide comprehensive coverage; "
+                "if it asks for quick revision, produce a concise one-page sheet."
+            )
         prompt = (
-            "You are creating a substantial, publication-quality study document for YN-12 Slate. "
-            "Do not give a short overview or generic notes. Produce complete, detailed, exam-useful content. "
-            "Use a clear title, logical chapter and section hierarchy, **bold** key terms and results, "
-            "Markdown lists and tables, and LaTeX for important equations. Use inline math as $...$ and standalone equations as $...$. "
-            "Create visually scannable notes using labelled Markdown blockquotes: > **Important:**, > **Exam tip:**, "
-            "> **Common mistake:**, > **Formula:** and > **Remember:** so the PDF exporter can render colour-coded callout panels. "
-            "Explain symbols, assumptions, units, derivations, and when each formula applies. Include worked examples, "
-            "common errors, conceptual checks, chapter summaries, and concise revision sheets where relevant. For PYQ banks, "
-            "distinguish verified past-paper questions from newly written practice; never invent a year, set, source, or claim "
-            "that a question appeared in CBSE if it cannot be verified. For each numerical, show givens, required quantity, "
-            "formula, substitution, calculation, and final answer with units. Call open_slate with the complete Markdown "
-            "document before finishing. Do not merely describe the document.\n\n" + prompt
+            "You are creating a publication-quality, exam-useful study document for YN-12 Slate. " + slate_scope + " "
+            "Use a clear title, logical section hierarchy, **bold** key terms, Markdown lists and tables, and LaTeX "
+            "for important equations (inline $...$, display $...$). Use labelled blockquotes: > **Important:**, "
+            "> **Exam tip:**, > **Common mistake:**, > **Formula:**, > **Remember:** for colour-coded callouts. "
+            "For PYQ and past-paper analysis, use search_web several times with targeted queries. Prioritize official "
+            "CBSE/CBSE Academic/NCERT sources, retrieve and compare available sample papers, question papers, marking "
+            "schemes and syllabus documents. Report years/sets only when verified; identify recurring concepts, "
+            "question archetypes, mark patterns and changes across years. Add a source list with titles and direct URLs. "
+            "Clearly label generated practice questions; never present invented questions as actual PYQs. "
+            "For each numerical solution show givens, required quantity, formula, substitution, calculation and units. "
+            "Call open_slate with the complete finished Markdown document. Do not merely provide an outline."
+            "\\n\\n" + prompt
         )
 
     try:
