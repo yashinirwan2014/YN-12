@@ -19,6 +19,7 @@ import urllib.request
 from email.message import EmailMessage
 
 from ddgs import DDGS
+from html.parser import HTMLParser
 from gradio_client import Client, handle_file
 
 import matplotlib
@@ -90,14 +91,56 @@ def search_wikipedia_summary(topic: str) -> str:
 
 
 def search_web_results(query: str) -> str:
+    """Search the web and extract readable text from several result pages."""
+    class TextExtractor(HTMLParser):
+        SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header"}
+        def __init__(self):
+            super().__init__()
+            self.parts = []
+            self.skip_depth = 0
+        def handle_starttag(self, tag, attrs):
+            if tag in self.SKIP:
+                self.skip_depth += 1
+        def handle_endtag(self, tag):
+            if tag in self.SKIP and self.skip_depth:
+                self.skip_depth -= 1
+        def handle_data(self, data):
+            if not self.skip_depth:
+                value = re.sub(r"\\s+", " ", data).strip()
+                if value:
+                    self.parts.append(value)
+
     try:
-        results = DDGS().text(query, max_results=12)
+        results = DDGS().text(query, max_results=15)
         if not results:
             return "No web results found."
-        return "\\n\\n".join(
-            f"- {item.get('title', '')}\\n  {item.get('body', '')}\\n  {item.get('href', '')}"
-            for item in results
-        )
+        output = [f"WEB RESEARCH QUERY: {query}"]
+        for index, item in enumerate(results, 1):
+            title = item.get("title", "")
+            snippet = item.get("body", "")
+            url = item.get("href", "")
+            output.append(f"\\nSOURCE {index}: {title}\\nURL: {url}\\nSEARCH SNIPPET: {snippet}")
+            # Fetch a limited number of result pages to inspect actual page text,
+            # rather than relying only on search-engine snippets.
+            if index <= 6 and url.startswith(("https://", "http://")):
+                try:
+                    request = urllib.request.Request(
+                        url,
+                        headers={"User-Agent": "Mozilla/5.0 (compatible; YN12Research/1.0)"},
+                    )
+                    with urllib.request.urlopen(request, timeout=8) as response:
+                        content_type = response.headers.get("Content-Type", "").lower()
+                        if "text/html" in content_type or "application/xhtml" in content_type:
+                            raw = response.read(1_000_000).decode("utf-8", errors="ignore")
+                            parser = TextExtractor()
+                            parser.feed(raw)
+                            page_text = re.sub(r"\\s+", " ", " ".join(parser.parts)).strip()
+                            if page_text:
+                                output.append("PAGE EXTRACT: " + page_text[:4500])
+                except Exception as fetch_error:
+                    output.append("PAGE FETCH NOTE: " + str(fetch_error)[:180])
+        output.append("\\nRESEARCH RULES: Verify dates and paper/set labels from the source itself. Prefer official sources. Treat snippets as leads, not proof. Clearly disclose inaccessible pages and conflicting sources.")
+        return "\\n".join(output)[:42000]
     except Exception as error:
         return f"Web search error: {error}"
 
