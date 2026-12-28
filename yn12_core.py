@@ -106,7 +106,7 @@ def search_web_results(query: str) -> str:
                 self.skip_depth -= 1
         def handle_data(self, data):
             if not self.skip_depth:
-                value = re.sub(r"\\s+", " ", data).strip()
+                value = re.sub(r"\s+", " ", data).strip()
                 if value:
                     self.parts.append(value)
 
@@ -119,7 +119,7 @@ def search_web_results(query: str) -> str:
             title = item.get("title", "")
             snippet = item.get("body", "")
             url = item.get("href", "")
-            output.append(f"\\nSOURCE {index}: {title}\\nURL: {url}\\nSEARCH SNIPPET: {snippet}")
+            output.append(f"\nSOURCE {index}: {title}\nURL: {url}\nSEARCH SNIPPET: {snippet}")
             # Fetch a limited number of result pages to inspect actual page text,
             # rather than relying only on search-engine snippets.
             if index <= 6 and url.startswith(("https://", "http://")):
@@ -134,13 +134,13 @@ def search_web_results(query: str) -> str:
                             raw = response.read(1_000_000).decode("utf-8", errors="ignore")
                             parser = TextExtractor()
                             parser.feed(raw)
-                            page_text = re.sub(r"\\s+", " ", " ".join(parser.parts)).strip()
+                            page_text = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
                             if page_text:
                                 output.append("PAGE EXTRACT: " + page_text[:4500])
                 except Exception as fetch_error:
                     output.append("PAGE FETCH NOTE: " + str(fetch_error)[:180])
-        output.append("\\nRESEARCH RULES: Verify dates and paper/set labels from the source itself. Prefer official sources. Treat snippets as leads, not proof. Clearly disclose inaccessible pages and conflicting sources.")
-        return "\\n".join(output)[:42000]
+        output.append("\nRESEARCH RULES: Verify dates and paper/set labels from the source itself. Prefer official sources. Treat snippets as leads, not proof. Clearly disclose inaccessible pages and conflicting sources.")
+        return "\n".join(output)[:42000]
     except Exception as error:
         return f"Web search error: {error}"
 
