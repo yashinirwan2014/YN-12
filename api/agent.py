@@ -79,6 +79,32 @@ def _extract_document_content(name: str, mime: str, raw: bytes) -> str:
     return extracted
 
 
+def _build_study_research_bundle(prompt: str) -> str:
+    """Run focused source searches concurrently for research-led study documents."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    base = f"CBSE Class 12 {prompt}"
+    queries = [
+        base + " official CBSE 2026-27 syllabus NCERT chapter topics",
+        base + " CBSE board previous year question paper marking scheme year set",
+        base + " NCERT textbook exemplar concepts derivations formulae",
+        base + " CBSE sample question paper 2027 official",
+    ]
+    bundles = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(search_web_results, query, 8, 3): query for query in queries}
+        for future in as_completed(futures):
+            query = futures[future]
+            try:
+                bundles.append(future.result())
+            except Exception as error:
+                bundles.append(f"SEARCH FAILED for {query}: {str(error)[:200]}")
+    return "\n\n".join(
+        f"===== FOCUSED SEARCH {index + 1} =====\n{bundle}"
+        for index, bundle in enumerate(bundles)
+    )[:85000]
+
+
 def _retrieve_document_chunks(text: str, query: str, limit: int = 36) -> tuple[str, dict]:
     """Split long documents into overlapping chunks and retrieve query-relevant passages."""
     words = re.findall(r"[A-Za-z0-9][A-Za-z0-9_+-]{2,}", query.lower())
@@ -260,21 +286,25 @@ class YN12Agent:
         memories = self.vault.get("memories", [])
         recent = [f"- {chat.get('title','Chat')} ({chat.get('updated','')})" for chat in list(self.vault.get("chats", {}).values())[-8:]]
         system = (
-            "You are YN-12, a capable multimodal assistant and rigorous research/document-production system. "
-            "For research, do not stop at one search. Break broad requests into targeted sub-queries, search multiple "
-            "times, inspect source-page text where available, compare primary and secondary sources, and include source "
-            "titles, dates and direct URLs. For CBSE academic work, prioritize the current official syllabus, NCERT "
-            "textbooks/exemplar, CBSE sample papers, official question papers and marking schemes. Search by subject, "
-            "chapter, year, paper set and document type. Build a source ledger and state which years/sets were actually "
-            "found. Classify questions by chapter, subtopic, marks, cognitive skill, numerical/conceptual/derivation/"
-            "case-based/ assertion-reason type and recurring pattern. Do not claim frequency without a defined set of "
-            "papers. Separate verified verbatim PYQs from paraphrases and newly generated practice. Never invent years, "
-            "sets, marks, citations, answer keys or syllabus claims. Flag inaccessible PDFs and evidence gaps. "
-            "For detailed study documents, cover the full requested syllabus scope with explanations, derivations, "
-            "formula conditions, symbol definitions, SI units, worked examples, conceptual checks, question archetypes, "
-            "common errors and revision summaries. For quick sheets, prioritize completeness and concise tables. "
-            "Use open_slate to save the complete document, not an outline, and preserve LaTeX and labelled callouts. "
-            "Use tools when useful.\n"
+            "You are YN-12, a rigorous research-led teaching and document-production system. "
+            "For academic work, teach the student; do not produce a short generic overview. "
+            "For CBSE work, establish the exact current session syllabus and exclude deleted topics. "
+            "Prioritize official CBSE/NCERT material, then reliable sources to clarify explanations. "
+            "For detailed study guides, create a complete standalone chapter resource: syllabus map; prerequisites; "
+            "learning objectives; concept-by-concept teaching; definitions and principles; derivations; formula "
+            "sheet with symbol meanings, SI units, conditions and sign conventions; worked examples; conceptual "
+            "checks; question archetypes; verified PYQs; separately labelled original practice with answers; "
+            "common errors; and final revision checklist. "
+            "Do not collapse a chapter into a few paragraphs or optimize for a low page count. Explain why and how, "
+            "not merely what. Cover every in-syllabus heading. Include at least one understanding check per heading "
+            "and multiple worked examples for numerical topics. Avoid padding and repetition. "
+            "For PYQs, provide year, set and marks only when verified, question wording or a clearly labelled "
+            "paraphrase, answer outline and direct source URL. Never fabricate PYQs, metadata or frequency claims. "
+            "If evidence is missing, disclose it and provide separately labelled practice questions. "
+            "Include a source ledger distinguishing inspected sources from search snippets. "
+            "Use clean Markdown headings, real tables, bullets, bold key terms and valid LaTeX delimiters. "
+            "Never print raw Markdown syntax, HTML, internal notes, placeholders or unnecessary bracketed asides. "
+            "Use open_slate to save the complete document, not an outline. Use tools when useful.\n"
             + "USER MEMORY:\n" + ("\n".join("- " + m for m in memories) or "None") + "\n"
             + "RECENT SAVED CHATS:\n" + ("\n".join(recent) or "None") + "\n"
             + "Call save_memory when asked to remember. Use search_past_chats for prior conversation questions. "
@@ -295,23 +325,15 @@ class YN12Agent:
             prompt.lower(),
         ))
         if study_request:
-            study_sources = search_web_results(
-                f"CBSE Class 12 {prompt} official NCERT CBSE question papers marking schemes",
-                max_results=12,
-                fetch_pages=5,
-            )
+            quick_request = bool(re.search(r"\b(one[- ]page|quick revision|cheat sheet|last[- ]minute)\b", prompt.lower()))
+            study_sources = _build_study_research_bundle(prompt)
             user_content += (
-                "\n\n[RESEARCH SOURCES FOR THIS STUDY DOCUMENT]\n"
+                "\n\n[RESEARCH EVIDENCE FOR THIS STUDY DOCUMENT]\n"
                 + study_sources
-                + "\n\nUse only identifiable, verifiable PYQs from these sources. "
-                  "Never invent a year, set, question wording, marks or answer key. "
-                  "If the search does not verify actual PYQs, state that clearly and label any "
-                  "newly written questions as practice—not PYQs. Include source URLs and paper years. "
-                  "Organise notes with clear headings, properly formatted Markdown tables, "
-                  "definitions, formulae with symbol meanings and units, worked examples, "
-                  "common mistakes, and an exam-style question section. "
-                  "For the current CBSE Class 12 2026–27 session, use 2027 as the board-exam target; verify the current official syllabus rather than reusing an old year. "
-                  "Do not leave raw LaTeX delimiters, Markdown markers or explanatory bracket clutter."
+                + "\n\n[DOCUMENT PRODUCTION REQUIREMENTS]\n"
+                + ("Create a compact one-page sheet prioritising formulae, conditions, units, question types and common traps. Do not label it comprehensive notes. " if quick_request else
+                   "Create comprehensive teaching notes, not a short summary. Cover every in-syllabus subtopic. Include derivations, formula tables, symbol meanings and units, worked examples, common mistakes, conceptual checks, topic-wise question patterns and substantial exam practice. Do not stop after an outline or a few pages while syllabus content remains uncovered. ")
+                + "Verify syllabus and PYQs from the supplied sources. Include year/set/marks only when visible in a source and put the direct URL beside each PYQ. Separate verified PYQs, paraphrased PYQs and original practice questions. Never invent questions or links. State evidence gaps. For CBSE Class 12 2026-27, target the 2027 board exam and verify the official syllabus. Return the complete document in clean Markdown with valid LaTeX. No raw markup, placeholders or unnecessary bracketed asides."
             )
         images = []
         for item in attachments:
