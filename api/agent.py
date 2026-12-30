@@ -4,6 +4,9 @@ import base64
 import datetime
 import io
 import json
+import ipaddress
+import socket
+from html.parser import HTMLParser
 import os
 import re
 import ssl
@@ -160,6 +163,27 @@ def _tool_schema(fn):
     return {"type": "function", "function": {"name": fn.__name__, "description": inspect.getdoc(fn) or fn.__name__, "parameters": {"type": "object", "properties": properties, "required": required}}}
 
 
+class _ReadableHTML(HTMLParser):
+    """Extract readable page text while ignoring scripts, styles and navigation noise."""
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.hidden = 0
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() in ("script", "style", "noscript", "svg"):
+            self.hidden += 1
+        elif tag.lower() in ("p", "div", "section", "article", "h1", "h2", "h3", "li", "br"):
+            self.parts.append("\\n")
+    def handle_endtag(self, tag):
+        if tag.lower() in ("script", "style", "noscript", "svg") and self.hidden:
+            self.hidden -= 1
+        elif tag.lower() in ("p", "div", "section", "article", "h1", "h2", "h3", "li"):
+            self.parts.append("\\n")
+    def handle_data(self, data):
+        if not self.hidden and data.strip():
+            self.parts.append(data.strip() + " ")
+
+
 class YN12Agent:
     def __init__(self, root: dict, email: str, chat_id: str, messages: list[dict], slate_title: str = "Untitled Document", slate_content: str = ""):
         self.root = root
@@ -176,7 +200,7 @@ class YN12Agent:
         self.workflow_video = None
         self.functions = [
             self.get_current_time, self.calculate_math, self.search_wikipedia, self.search_web,
-            self.open_slate, self.export_slate_to_google_docs, self.generate_image,
+            self.read_webpage, self.open_slate, self.export_slate_to_google_docs, self.generate_image,
             self.generate_similar_image, self.generate_video, self.save_memory, self.search_past_chats,
         ]
         self.tools = [_tool_schema(fn) for fn in self.functions]
@@ -198,6 +222,46 @@ class YN12Agent:
         """Search the web with adjustable breadth; inspect up to 15 HTML/PDF source pages. Use 20–40 results for broad research and targeted queries for separate subtopics."""
         self.tools_used.append(f"🌐 Web ({query}; up to {max_results} results)")
         return search_web_results(query, max_results=max_results, fetch_pages=fetch_pages)
+
+    def read_webpage(self, url: str) -> str:
+        """Read a public HTTP(S) webpage or Markdown URL and return its readable text."""
+        self.tools_used.append(f"🌐 Read page ({url[:120]})")
+        parsed = urllib.parse.urlparse(str(url).strip())
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            return "Please provide a public http:// or https:// URL without embedded credentials."
+        host = parsed.hostname
+        try:
+            addresses = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+            for entry in addresses:
+                ip = ipaddress.ip_address(entry[4][0])
+                if not ip.is_global:
+                    return "This URL resolves to a private or reserved network address and cannot be fetched."
+            request = urllib.request.Request(
+                urllib.parse.urlunparse(parsed._replace(fragment="")),
+                headers={"User-Agent": "YN-12 Research Reader/1.0", "Accept": "text/html,text/plain,text/markdown,application/pdf;q=0.8"},
+            )
+            with urllib.request.urlopen(request, timeout=15) as response:
+                final = urllib.parse.urlparse(response.geturl())
+                if final.scheme not in ("http", "https") or not final.hostname:
+                    return "The page redirected to an unsupported address."
+                final_ips = socket.getaddrinfo(final.hostname, final.port or (443 if final.scheme == "https" else 80), type=socket.SOCK_STREAM)
+                if any(not ipaddress.ip_address(item[4][0]).is_global for item in final_ips):
+                    return "The page redirected to a private or reserved network address."
+                raw = response.read(1_500_001)
+                if len(raw) > 1_500_000:
+                    raw = raw[:1_500_000]
+                content_type = response.headers.get_content_type()
+            decoded = raw.decode("utf-8", errors="replace")
+            if content_type == "text/html" or "<html" in decoded[:1000].lower():
+                parser = _ReadableHTML()
+                parser.feed(decoded)
+                text = re.sub(r"[ \\t]+", " ", "".join(parser.parts))
+            else:
+                text = decoded
+            text = re.sub(r"\\n{3,}", "\\n\\n", text).strip()
+            return f"URL: {url}\\nCONTENT TYPE: {content_type}\\n\\n{text[:24000]}" if text else "The page returned no readable text."
+        except Exception as error:
+            return f"Could not read this page: {str(error)[:300]}"
 
     def open_slate(self, title: str, markdown_content: str) -> str:
         """Opens or updates the YN-12 Slate document workspace with Markdown and LaTeX."""
