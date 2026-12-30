@@ -173,12 +173,12 @@ class _ReadableHTML(HTMLParser):
         if tag.lower() in ("script", "style", "noscript", "svg"):
             self.hidden += 1
         elif tag.lower() in ("p", "div", "section", "article", "h1", "h2", "h3", "li", "br"):
-            self.parts.append("\\n")
+            self.parts.append("\n")
     def handle_endtag(self, tag):
         if tag.lower() in ("script", "style", "noscript", "svg") and self.hidden:
             self.hidden -= 1
         elif tag.lower() in ("p", "div", "section", "article", "h1", "h2", "h3", "li"):
-            self.parts.append("\\n")
+            self.parts.append("\n")
     def handle_data(self, data):
         if not self.hidden and data.strip():
             self.parts.append(data.strip() + " ")
@@ -258,8 +258,8 @@ class YN12Agent:
                 text = re.sub(r"[ \\t]+", " ", "".join(parser.parts))
             else:
                 text = decoded
-            text = re.sub(r"\\n{3,}", "\\n\\n", text).strip()
-            return f"URL: {url}\\nCONTENT TYPE: {content_type}\\n\\n{text[:24000]}" if text else "The page returned no readable text."
+            text = re.sub(r"\n{3,}", "\\n\\n", text).strip()
+            return f"URL: {url}\nCONTENT TYPE: {content_type}\n\n{text[:24000]}" if text else "The page returned no readable text."
         except Exception as error:
             return f"Could not read this page: {str(error)[:300]}"
 
