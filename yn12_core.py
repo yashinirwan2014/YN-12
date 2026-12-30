@@ -324,7 +324,37 @@ def run_cloudflare_chat_tool_loop(
                 "name": name,
                 "content": output,
             })
-    raise RuntimeError("Cloudflare chat exceeded the tool-call limit for one turn.")
+    # Synthesize the evidence already collected when the bounded tool budget is used.
+    # This final pass has tools disabled, so it cannot start another tool cycle.
+    payload = {
+        "model": model,
+        "messages": conversation + [{
+            "role": "system",
+            "content": (
+                "Tool-use budget reached. Answer the user's request now using the "
+                "evidence already collected. Do not request or claim additional tool calls. "
+                "Clearly disclose any research or verification gaps."
+            ),
+        }],
+        "tool_choice": "none",
+        "stream": False,
+        "temperature": 0.6,
+        "max_tokens": max(256, min(int(max_tokens), 8192)),
+    }
+    request = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=45) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    choices = result.get("choices") or []
+    if not choices or not isinstance(choices[0].get("message"), dict):
+        raise RuntimeError("Cloudflare Workers AI returned an empty final response.")
+    message = choices[0]["message"]
+    conversation.append(message)
+    return conversation, message
 
 
 def send_signup_confirmation(name: str, recipient: str, config: dict) -> tuple[bool, str]:
